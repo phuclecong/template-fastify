@@ -1,0 +1,8 @@
+node_modules
+dist
+coverage
+.pnpm-store
+src/contract/openapi.ts
+src/db/migrations
+*.log
+.DS_Store
