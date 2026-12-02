@@ -26,7 +26,13 @@ htmlcov/
 build/
 dist/
 
+# Node
+node_modules/
+coverage/
+*.tsbuildinfo
+
 # OS
 .DS_Store
 .vercel
 .env*
+!.env.example
