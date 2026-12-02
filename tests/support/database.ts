@@ -17,7 +17,8 @@ export function testDatabaseUrl(): string {
  * teardown remove anything a crashed run left behind.
  */
 export function testSchemaName(): string {
-  return `${TEST_SCHEMA_PREFIX}${process.pid}`;
+  const worker = process.env.VITEST_POOL_ID ?? process.env.VITEST_WORKER_ID ?? '0';
+  return `${TEST_SCHEMA_PREFIX}${process.pid}_${worker}`;
 }
 
 /** Quote an identifier for safe interpolation into SQL. */
