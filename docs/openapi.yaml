@@ -1,0 +1,1896 @@
+openapi: 3.0.3
+info:
+  title: Template API
+  version: 0.1.0
+  description: >-
+    Contract-first API for the authenticated dashboard template. This spec is
+    the single source of truth: it drives the MSW mock handlers and TypeScript
+    client types, and the FastAPI implementation is verified against it.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+  - name: users
+  - name: tasks
+  - name: roles
+  - name: dashboard
+  - name: password
+  - name: events
+
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      operationId: register
+      summary: Register a new account
+      description: >-
+        Creates a new Member and starts a session. Email uniqueness applies to
+        live Users only: registering the email of a Deleted account creates a
+        brand-new User identity rather than reviving the old row, while the
+        email of a live User still returns 409.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Account created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Log in with email and password
+      description: >-
+        Starts a session for a live User with valid credentials. A Deleted User
+        cannot log in and receives 401.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /auth/google:
+    post:
+      tags: [auth]
+      operationId: googleLogin
+      summary: Sign in with a Google ID token
+      description: >-
+        Exchanges a Google ID token for an Access token and starts a session,
+        available to both first-time and returning identities. The first
+        sign-in provisions a Member with no password; a returning identity is
+        matched by its Google subject and keeps its Profile and Role. A
+        verified Google email that belongs to an existing password User is
+        refused rather than linked automatically. Responds 200 for both a newly
+        provisioned and a returning User; there is no 201 distinction. The
+        stable error codes are invalid_google_token for a token that cannot be
+        verified and email_taken for a password-owned email. The mock accepts a
+        decoded token without signature verification; a real backend must
+        verify the signature, aud, iss, exp, and email_verified.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GoogleLoginRequest"
+      responses:
+        "200":
+          description: Authenticated, whether the User is new or returning.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refresh
+      summary: Exchange a refresh token for a new access token
+      description: >-
+        Rotates a refresh token for a live User. Deleting a User revokes all of
+        their active sessions, so a Deleted User's refresh returns 401.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: New access token issued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefreshResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Log out and invalidate the session
+      responses:
+        "204":
+          description: Logged out.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /auth/forgot-password:
+    post:
+      tags: [auth]
+      operationId: forgotPassword
+      summary: Request a Password reset link by email
+      description: >-
+        Always answers 202 without a body for any well-formed address — a live
+        User, an unknown address, or a Deleted account — so the endpoint cannot
+        be used to discover accounts. The Reset token is delivered by email,
+        never in the response body.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForgotPasswordRequest"
+      responses:
+        "202":
+          description: >-
+            Accepted. The response carries no body whether or not an account
+            exists for the address.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /auth/reset-password:
+    post:
+      tags: [auth]
+      operationId: resetPassword
+      summary: Complete a Password reset with a Reset token
+      description: >-
+        Sets a new password for the User the Reset token authorises and consumes
+        the token. The token is single-use, valid for 30 minutes, and only the
+        newest requested token is accepted. An invalid, expired, used, or
+        superseded token returns 400 with `invalid_token`; a blank password
+        returns 400 with `validation_error`. The response carries no body and
+        never starts a session.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+      responses:
+        "204":
+          description: Password reset. The Reset token is consumed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /events:
+    get:
+      tags: [events]
+      operationId: streamEvents
+      summary: Subscribe to live invalidation events
+      description: >-
+        Streams Server-Sent Events on the requested channel. Each `live` event
+        carries the ids of the Tasks that changed; clients treat it as an
+        invalidation signal and refetch the authoritative data. The access token
+        travels as a query parameter because `EventSource` cannot set an
+        `Authorization` header. A Deleted User's token is rejected with 401.
+      security: []
+      parameters:
+        - name: channel
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [resources/tasks]
+          description: The resource channel to subscribe to.
+        - name: access_token
+          in: query
+          required: true
+          schema:
+            type: string
+          description: A valid access token (JWT).
+      responses:
+        "200":
+          description: An open event stream.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: The channel is unknown or a query value is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: List all users
+      description: >-
+        Lists live Users only. Deleted Users are excluded from both the results
+        and `x-total-count`.
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+          description: Case-insensitive substring match on the user's name or email.
+        - name: roleId
+          in: query
+          schema:
+            type: string
+          description: Users holding this Role (any-of).
+        - name: _start
+          in: query
+          schema:
+            type: integer
+          description: Number of matching users to skip before returning results. Defaults to 0.
+        - name: _end
+          in: query
+          schema:
+            type: integer
+          description: "Exclusive upper bound on the result slice. When omitted, all matching users after `_start` are returned."
+        - name: _sort
+          in: query
+          schema:
+            type: string
+          description: "Field to sort by: `name`, `email`, or `createdAt`. Defaults to `name`."
+        - name: _order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+          description: "Sort direction. Defaults to `asc`."
+      responses:
+        "200":
+          description: List of users.
+          headers:
+            x-total-count:
+              description: Total number of live users matching the filters before pagination.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /users/me:
+    get:
+      tags: [users]
+      operationId: getCurrentUser
+      summary: Get the authenticated user's profile
+      description: >-
+        Returns the live authenticated User. A Deleted User's access token is
+        rejected with 401.
+      responses:
+        "200":
+          description: The authenticated user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    patch:
+      tags: [users]
+      operationId: updateCurrentUser
+      summary: Update the authenticated user's profile
+      description: >-
+        Updates the authenticated User's own name. The name is trimmed and must
+        be between 1 and 100 characters. Email is deliberately not accepted;
+        changing it is a separate contract change. A Deleted User's access token
+        is rejected with 401.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+      responses:
+        "200":
+          description: The updated authenticated user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /users/{id}/roles:
+    put:
+      tags: [users]
+      operationId: updateUserRoles
+      summary: Replace a user's Role set (admin only)
+      description: >-
+        Atomically replaces the complete Role set held by a live User and
+        returns the updated User. The set must be non-empty, contain no
+        duplicate or unknown Role ids, and may not newly add an inactive Role.
+        An inactive Role the User already holds may remain in the submitted set.
+        A replacement that would leave zero holders of the Administrator System
+        Role is rejected with 409 `last_administrator`, including a self-demotion
+        when no other Administrator remains. A Deleted User returns 404. The
+        change records the acting administrator as the User's last updater.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRolesRequest"
+      responses:
+        "200":
+          description: Updated user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /users/{id}:
+    delete:
+      tags: [users]
+      operationId: deleteUser
+      summary: Delete a user (admin only)
+      description: >-
+        Soft-deletes a live User. The account disappears from user reads and
+        counts, all of its active sessions are revoked, and its Tasks are
+        unassigned (not deleted). The Deleted User's access token, login, refresh,
+        and event stream return 401, and a repeated DELETE returns 404. An admin
+        cannot delete their own account or the last live Administrator. The
+        Deleted email can be registered again as a new identity. The audit fields
+        are server-managed and ignored if supplied.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted (soft-deleted).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /tasks:
+    get:
+      tags: [tasks]
+      operationId: listTasks
+      summary: List all tasks
+      description: >-
+        Returns live tasks only. Deleted Tasks are excluded from the result and
+        from `x-total-count`.
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+          description: Case-insensitive substring match on the title.
+        - name: status
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/Status"
+          description: Repeat the parameter to match any of several statuses (OR).
+        - name: priority
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [low, medium, high]
+          description: Repeat the parameter to match any of several priorities (OR).
+        - name: assigneeId
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+          description: >-
+            Repeat the parameter to match tasks assigned to any of several
+            users (OR). The literal "unassigned" matches tasks with no
+            assignee and can be combined with user ids.
+
+        - name: dueDate_gte
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: >-
+            Inclusive lower bound on the due date as an ISO 8601 date-time.
+            Date-only values are rejected.
+        - name: dueDate_lte
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: >-
+            Inclusive upper bound on the due date as an ISO 8601 date-time.
+            Date-only values are rejected.
+        - name: _start
+          in: query
+          schema:
+            type: integer
+          description: Number of matching tasks to skip before returning results. Defaults to 0.
+        - name: _end
+          in: query
+          schema:
+            type: integer
+          description: "Exclusive upper bound on the result slice. When omitted, all matching tasks after `_start` are returned."
+        - name: _sort
+          in: query
+          schema:
+            type: string
+          description: "Field to sort by: `title`, `status`, `priority`, or `dueDate`. Defaults to `title`."
+        - name: _order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+          description: "Sort direction. Defaults to `asc`."
+      responses:
+        "200":
+          description: List of tasks.
+          headers:
+            x-total-count:
+              description: >-
+                Total number of live tasks matching the filters before pagination.
+                Deleted Tasks are excluded.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Task"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [tasks]
+      operationId: createTask
+      summary: Create a task
+      description: >-
+        Creates a Task assigned to a live User and records the authenticated
+        caller as its Audit actor. A Deleted assignee is rejected with 400. The
+        audit fields are server-managed and ignored if supplied.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskCreateRequest"
+      responses:
+        "201":
+          description: Created task.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /tasks/bulk:
+    patch:
+      tags: [tasks]
+      operationId: bulkUpdateTasks
+      summary: Update several tasks at once (members may only update their own tasks)
+      description: >-
+        Applies the supplied fields to each live Task and advances its last-writer
+        audit pair. Ids that are missing or Deleted are reported as `not_found`. A
+        Deleted assignee is rejected with 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskBulkUpdateRequest"
+      responses:
+        "200":
+          description: Result of the bulk update; per-id failures are reported.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskBulkUpdateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /tasks/import:
+    post:
+      tags: [tasks]
+      operationId: importTasks
+      summary: Preview or apply a Task CSV import (administrators only)
+      description: >-
+        Classifies parsed CSV rows as create, update, or invalid. With
+        `dryRun: true` it returns only the plan and writes nothing; otherwise
+        valid rows are written in file order in a single transaction and
+        per-row results are returned. Per-row validation failures are reported
+        and do not discard the valid rows. Rows with a known id update that
+        Task, rows with an empty or omitted id create one, and an unknown id is
+        a Row failure. Only columns present in a row are written. Limits are
+        5,000 rows and 5 MB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskImportRequest"
+      responses:
+        "200":
+          description: >-
+            The Import preview plan for a dry run, or the per-row results of
+            an apply.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/TaskImportPreviewResponse"
+                  - $ref: "#/components/schemas/TaskImportApplyResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /tasks/export:
+    get:
+      tags: [tasks]
+      operationId: exportTasks
+      summary: Export the filtered task view as CSV
+      description: >-
+        Returns every live Task matching the same filters and sort as the Task
+        list, as a UTF-8 CSV attachment named `tasks.csv`. The header row is
+        `id,title,description,status,priority,assignee,dueDate`; the assignee is
+        the live User's email, or an empty cell when the Task is unassigned or
+        points at a missing or Deleted User. `_start` and `_end` are not
+        accepted: the whole filtered view is exported. The CSV uses RFC 4180
+        minimal quoting and CRLF line endings. The response carries
+        `Content-Disposition: attachment; filename="tasks.csv"` and no
+        `x-total-count` header; zero matching Tasks yields a header-only file.
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+          description: Case-insensitive substring match on the title.
+        - name: status
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/Status"
+          description: Repeat the parameter to match any of several statuses (OR).
+        - name: priority
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [low, medium, high]
+          description: Repeat the parameter to match any of several priorities (OR).
+        - name: assigneeId
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+          description: >-
+            Repeat the parameter to match tasks assigned to any of several
+            users (OR). The literal "unassigned" matches tasks with no
+            assignee and can be combined with user ids.
+        - name: dueDate_gte
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: >-
+            Inclusive lower bound on the due date as an ISO 8601 date-time.
+            Date-only values are rejected.
+        - name: dueDate_lte
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: >-
+            Inclusive upper bound on the due date as an ISO 8601 date-time.
+            Date-only values are rejected.
+        - name: _sort
+          in: query
+          schema:
+            type: string
+          description: "Field to sort by: `title`, `status`, `priority`, or `dueDate`. Defaults to `title`."
+        - name: _order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+          description: "Sort direction. Defaults to `asc`."
+      responses:
+        "200":
+          description: >-
+            CSV of every live Task matching the filters, including a header row.
+            Sent as `Content-Disposition: attachment; filename="tasks.csv"`.
+          content:
+            text/csv:
+              schema:
+                type: string
+        "400":
+          description: >-
+            Filter validation mirrors the Task list: an unknown `_sort` field
+            or assignee id is a 400, while an invalid `status`, `priority`,
+            `_order`, or a date-only due-date bound is a 422.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /tasks/{id}:
+    get:
+      tags: [tasks]
+      operationId: getTask
+      summary: Get a task by id
+      description: >-
+        Returns a live task. A Deleted Task is treated as nonexistent and
+        returns 404.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [tasks]
+      operationId: updateTask
+      summary: Update a task (members may only update their own tasks)
+      description: >-
+        Updates a live task. A Deleted Task returns 404 and cannot be mutated.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskUpdateRequest"
+      responses:
+        "200":
+          description: Updated task.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [tasks]
+      operationId: deleteTask
+      summary: Delete a task (members may only delete their own tasks)
+      description: >-
+        Soft-deletes a live task. The Task is excluded from all reads, lists,
+        totals, and dashboard aggregates. Deleting an already Deleted Task
+        returns 404.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Soft-deleted. The task is excluded from all reads and aggregates.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /roles:
+    get:
+      tags: [roles]
+      operationId: listRoles
+      summary: List all roles
+      description: >-
+        Lists live roles only. Deleted Roles are excluded from the list and from
+        `x-total-count`.
+      parameters:
+        - name: title_like
+          in: query
+          schema:
+            type: string
+          description: Case-insensitive substring match on the title.
+        - name: description_like
+          in: query
+          schema:
+            type: string
+          description: Case-insensitive substring match on the description.
+        - name: status
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/RoleStatus"
+          description: Repeat the parameter to match any of several Role statuses (OR).
+        - name: createdAt_gte
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Inclusive lower bound on the creation time as an ISO 8601 date-time.
+        - name: createdAt_lte
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Inclusive upper bound on the creation time as an ISO 8601 date-time.
+        - name: updatedAt_gte
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Inclusive lower bound on the last-updated time as an ISO 8601 date-time.
+        - name: updatedAt_lte
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Inclusive upper bound on the last-updated time as an ISO 8601 date-time.
+        - name: _start
+          in: query
+          schema:
+            type: integer
+          description: Number of matching roles to skip before returning results. Defaults to 0.
+        - name: _end
+          in: query
+          schema:
+            type: integer
+          description: "Exclusive upper bound on the result slice. When omitted, all matching roles after `_start` are returned."
+        - name: _sort
+          in: query
+          schema:
+            type: string
+          description: "Field to sort by: `title`, `status`, `createdAt`, or `updatedAt`. Defaults to `title`."
+        - name: _order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+          description: "Sort direction. Defaults to `asc`."
+      responses:
+        "200":
+          description: List of roles.
+          headers:
+            x-total-count:
+              description: >-
+                Total number of live roles matching the filters before
+                pagination. Deleted Roles are excluded.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Role"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [roles]
+      operationId: createRole
+      summary: Create a role (administrators only)
+      description: >-
+        Creates a Role with a title that is unique case-insensitively among live
+        Roles; creating a Role with a Deleted Role's title succeeds, while a live
+        duplicate returns 409. The audit fields are server-managed and ignored if
+        supplied.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleCreateRequest"
+      responses:
+        "201":
+          description: Created role.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Role"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /roles/bulk:
+    patch:
+      tags: [roles]
+      operationId: bulkUpdateRoles
+      summary: Update several roles at once (administrators only)
+      description: >-
+        Partial update of `description` and/or `status` on several roles. Titles
+        cannot be bulk edited because they are unique. Per-id failures are
+        reported in the response. System Roles cannot be set to `inactive`. Ids
+        that are missing or Deleted are reported as `not_found`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleBulkUpdateRequest"
+      responses:
+        "200":
+          description: Result of the bulk update; per-id failures are reported.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleBulkUpdateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /roles/bulk-delete:
+    post:
+      tags: [roles]
+      operationId: bulkDeleteRoles
+      summary: Delete several roles at once (administrators only)
+      description: >-
+        Soft-deletes several roles. Per-id failures are reported in the response.
+        Ids that are missing or Deleted are reported as `not_found`. System Roles
+        and roles held by a live User cannot be deleted; a Role held only by
+        Deleted users can be deleted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleBulkDeleteRequest"
+      responses:
+        "200":
+          description: Result of the bulk delete; per-id failures are reported.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleBulkDeleteResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /roles/{id}:
+    get:
+      tags: [roles]
+      operationId: getRole
+      summary: Get a role by id
+      description: Returns a Deleted Role as 404, just like an id that never existed.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The role.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Role"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [roles]
+      operationId: updateRole
+      summary: Partially update a role (administrators only)
+      description: >-
+        Only the supplied fields change. `id` and `createdAt` are immutable, and
+        server-managed timestamps cannot be set by the client. A System Role
+        cannot be set to `inactive`. A Deleted Role is not found (404). The
+        title must be unique among live roles, so a Deleted Role's title can be
+        reused.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleUpdateRequest"
+      responses:
+        "200":
+          description: Updated role.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Role"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [roles]
+      operationId: deleteRole
+      summary: Delete a role (administrators only)
+      description: >-
+        Soft-deletes the Role and returns 204; the Role then returns 404 and is
+        excluded from lists and totals. An already-Deleted Role is 404. A System
+        Role, or a Role held by a live User, cannot be deleted (409); a Role held
+        only by Deleted users can be deleted. A Deleted Role's title becomes
+        available for reuse.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /dashboard/summary:
+    get:
+      tags: [dashboard]
+      operationId: getDashboardSummary
+      summary: Get the Task summary the Dashboard renders
+      description: >-
+        Aggregates live Tasks only; Deleted Tasks are excluded from every total,
+        distribution, and bucket.
+      responses:
+        "200":
+          description: The aggregate Task counts for the authenticated Dashboard.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /password:
+    put:
+      tags: [password]
+      operationId: updatePassword
+      summary: Update the authenticated user's password
+      description: >-
+        Rejects a wrong current password with 400 and revokes every other session.
+        The authenticated User is recorded as its own last updater; login, refresh,
+        and logout do not change the User's audit fields.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordUpdateRequest"
+      responses:
+        "204":
+          description: Password updated.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+components:
+  schemas:
+    RoleStatus:
+      type: string
+      enum: [active, inactive]
+    Role:
+      type: object
+      required:
+        [
+          id,
+          title,
+          description,
+          status,
+          createdAt,
+          updatedAt,
+          createdBy,
+          updatedBy,
+        ]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/RoleStatus"
+        createdAt:
+          type: string
+          format: date-time
+          description: When the Role was created; server-managed.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the Role was last changed; server-managed.
+        createdBy:
+          type: string
+          nullable: true
+          description: >-
+            User id of the Audit actor who created the Role; server-managed and
+            ignored if supplied. Null for system-created rows such as seeded
+            System Roles.
+        updatedBy:
+          type: string
+          nullable: true
+          description: >-
+            User id of the Audit actor who last changed the Role; server-managed
+            and ignored if supplied. Null for system-created rows such as seeded
+            System Roles.
+    RoleCreateRequest:
+      type: object
+      required: [title]
+      description: >-
+        `status` defaults to `active`. `createdAt`, `updatedAt`, `createdBy`, and
+        `updatedBy` are server-managed and ignored if supplied.
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: >-
+            Trimmed before storage; must be unique case-insensitively among live
+            roles. A Deleted Role's title can be reused.
+        description:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: Trimmed before storage; a blank value is stored as null.
+        status:
+          $ref: "#/components/schemas/RoleStatus"
+    RoleUpdateRequest:
+      type: object
+      description: >-
+        Only the supplied fields change. `id`, `createdAt`, `updatedAt`,
+        `createdBy`, and `updatedBy` are server-managed and cannot be set.
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: >-
+            Trimmed before storage; must be unique case-insensitively among live
+            roles. A Deleted Role's title can be reused.
+        description:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: Trimmed before storage; a blank value is stored as null.
+        status:
+          $ref: "#/components/schemas/RoleStatus"
+    RoleBulkUpdateRequest:
+      type: object
+      required: [ids]
+      description: >-
+        At least one of description or status must be present. `title` cannot be
+        bulk edited.
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        description:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: Trimmed before storage; null clears the description.
+        status:
+          $ref: "#/components/schemas/RoleStatus"
+    RoleBulkUpdateResponse:
+      type: object
+      required: [updated, failed]
+      properties:
+        updated:
+          type: integer
+        failed:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoleBulkFailure"
+    RoleBulkDeleteRequest:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+    RoleBulkDeleteResponse:
+      type: object
+      required: [deleted, failed]
+      properties:
+        deleted:
+          type: integer
+        failed:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoleBulkFailure"
+    RoleBulkFailure:
+      type: object
+      required: [id, reason]
+      properties:
+        id:
+          type: string
+        reason:
+          type: string
+          enum: [not_found, system_role, referenced, validation]
+    DashboardTotals:
+      type: object
+      required: [total, open, overdue, completionRate]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        open:
+          type: integer
+          minimum: 0
+          description: Every Task whose status is not `done`.
+        overdue:
+          type: integer
+          minimum: 0
+          description: Tasks with a past Due date whose status is not `done`.
+        completionRate:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          description: "`done / total`, or 0 when there are no Tasks."
+    DashboardStatusCount:
+      type: object
+      required: [status, count]
+      properties:
+        status:
+          $ref: "#/components/schemas/Status"
+        count:
+          type: integer
+          minimum: 0
+    DashboardPriorityCount:
+      type: object
+      required: [priority, count]
+      properties:
+        priority:
+          type: string
+          enum: [low, medium, high, unassigned]
+        count:
+          type: integer
+          minimum: 0
+    DashboardAssigneeCount:
+      type: object
+      required: [assigneeId, name, count]
+      properties:
+        assigneeId:
+          type: string
+          nullable: true
+          description: "`null` for the Unassigned bucket."
+        name:
+          type: string
+          description: Empty for the Unassigned bucket; the client supplies the label.
+        count:
+          type: integer
+          minimum: 0
+    DashboardSummary:
+      type: object
+      required: [totals, byStatus, byPriority, byAssignee, generatedAt]
+      properties:
+        totals:
+          $ref: "#/components/schemas/DashboardTotals"
+        byStatus:
+          type: array
+          description: Always lists every Task status, zero-filled.
+          items:
+            $ref: "#/components/schemas/DashboardStatusCount"
+        byPriority:
+          type: array
+          description: Always lists low, medium, high, and unassigned, zero-filled.
+          items:
+            $ref: "#/components/schemas/DashboardPriorityCount"
+        byAssignee:
+          type: array
+          description: The five busiest assignees plus Unassigned when non-empty.
+          items:
+            $ref: "#/components/schemas/DashboardAssigneeCount"
+        generatedAt:
+          type: string
+          format: date-time
+
+    Status:
+      type: string
+      enum: [todo, in-progress, done, blocked]
+    Error:
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: A URI reference identifying the problem type.
+          example: "https://api.example.com/problems/not-found"
+        title:
+          type: string
+          description: A short, human-readable summary of the problem type.
+          example: Resource not found.
+        status:
+          type: integer
+          description: The HTTP status code.
+          example: 404
+        detail:
+          type: string
+          description: A human-readable explanation specific to this occurrence.
+          example: No task exists with id 123.
+        code:
+          type: string
+          description: >-
+            Stable machine-readable code. One of validation_error,
+            invalid_request, empty_roles, duplicate_roles, unknown_role,
+            inactive_role, last_administrator, invalid_token,
+            invalid_google_token, email_taken, invalid_credentials,
+            unauthorized, forbidden, not_found, conflict, too_many_requests,
+            internal_error. Google sign-in distinguishes invalid_google_token
+            (401) from email_taken (409, a password-owned email that is never
+            auto-linked).
+          example: not_found
+    RoleSummary:
+      type: object
+      description: The Role identity and display summary embedded in a User.
+      required: [id, title, status]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        status:
+          $ref: "#/components/schemas/RoleStatus"
+    User:
+      type: object
+      description: >-
+        A User holds a non-empty Role set. Responses expose every held Role as
+        `roles`; there is no scalar Role field.
+      required:
+        [
+          id,
+          name,
+          email,
+          roles,
+          hasPassword,
+          createdAt,
+          updatedAt,
+          createdBy,
+          updatedBy,
+        ]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        roles:
+          type: array
+          description: >-
+            Every Role the User holds, sorted by title. A User always holds at
+            least one Role.
+          items:
+            $ref: "#/components/schemas/RoleSummary"
+        hasPassword:
+          type: boolean
+          description: >-
+            Whether the User has a password. Server-derived and never writable;
+            false for a User who signs in only with Google.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the User was created; server-managed.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the User was last changed; server-managed.
+        createdBy:
+          type: string
+          nullable: true
+          description: >-
+            User id of the Audit actor who created the User; server-managed and
+            ignored if supplied. Null for seeded and legacy Users.
+        updatedBy:
+          type: string
+          nullable: true
+          description: >-
+            User id of the Audit actor who last changed the User; server-managed
+            and ignored if supplied. Null for seeded and legacy Users.
+    RegisterRequest:
+      type: object
+      required: [name, email, password]
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+    GoogleLoginRequest:
+      type: object
+      required: [idToken]
+      properties:
+        idToken:
+          type: string
+          description: >-
+            A Google Identity Services ID token. A real backend must verify its
+            signature, aud, iss, exp, and email_verified; the mock decodes the
+            claims without verifying them.
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+    ResetPasswordRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token:
+          type: string
+          description: The opaque Reset token delivered in the reset link.
+        newPassword:
+          type: string
+          format: password
+    AuthResponse:
+      type: object
+      required: [accessToken, refreshToken, user]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        user:
+          $ref: "#/components/schemas/User"
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+    RefreshResponse:
+      type: object
+      required: [accessToken, refreshToken, user]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        user:
+          $ref: "#/components/schemas/User"
+    UpdateProfileRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: >-
+            The User's display name. Trimmed before validation; an empty or
+            whitespace-only value is rejected with 400.
+    UpdateUserRolesRequest:
+      type: object
+      required: [roleIds]
+      properties:
+        roleIds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+          description: >-
+            The complete set of Role ids the User should hold. Non-empty, with
+            no duplicates. Every id must reference a live Role, and any
+            Role not already held must be active. Unknown ids, duplicate ids,
+            and newly added inactive Roles are rejected with 400.
+    Task:
+      type: object
+      required: [id, title, status, createdAt, updatedAt, createdBy, updatedBy]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/Status"
+        priority:
+          type: string
+          enum: [low, medium, high]
+          nullable: true
+        assigneeId:
+          type: string
+          nullable: true
+        dueDate:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            ISO 8601 UTC instant. Legacy date-only values are interpreted as
+            local midnight and normalized to an instant on read.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the Task was created; server-managed.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the Task was last changed; server-managed.
+        createdBy:
+          type: string
+          nullable: true
+          description: >-
+            User id of the Audit actor who created the Task; server-managed and
+            ignored if supplied. Null for system-created rows.
+        updatedBy:
+          type: string
+          nullable: true
+          description: >-
+            User id of the Audit actor who last changed the Task; server-managed
+            and ignored if supplied. Null for system-created rows.
+    TaskCreateRequest:
+      type: object
+      required: [title]
+      description: >-
+        `createdAt`, `updatedAt`, `createdBy`, and `updatedBy` are server-managed
+        and ignored if supplied.
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/Status"
+        priority:
+          type: string
+          enum: [low, medium, high]
+          nullable: true
+        assigneeId:
+          type: string
+          nullable: true
+        dueDate:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            ISO 8601 date-time instant. Date-only values are rejected.
+    TaskUpdateRequest:
+      type: object
+      description: >-
+        Only the supplied fields change. `id`, `createdAt`, `updatedAt`,
+        `createdBy`, and `updatedBy` are server-managed and cannot be set.
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/Status"
+        priority:
+          type: string
+          enum: [low, medium, high]
+          nullable: true
+        assigneeId:
+          type: string
+          nullable: true
+        dueDate:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            ISO 8601 date-time instant. Date-only values are rejected.
+    TaskBulkUpdateRequest:
+      type: object
+      required: [ids]
+      description: At least one of status, priority, assigneeId, or dueDate must be present.
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        status:
+          $ref: "#/components/schemas/Status"
+        priority:
+          type: string
+          enum: [low, medium, high]
+          nullable: true
+        assigneeId:
+          type: string
+          nullable: true
+        dueDate:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            ISO 8601 date-time instant. Date-only values are rejected.
+    TaskBulkUpdateResponse:
+      type: object
+      required: [updated, failed]
+      properties:
+        updated:
+          type: integer
+        failed:
+          type: array
+          items:
+            $ref: "#/components/schemas/BulkFailure"
+    BulkFailure:
+      type: object
+      required: [id, reason]
+      properties:
+        id:
+          type: string
+        reason:
+          type: string
+    TaskImportRequest:
+      type: object
+      required: [dryRun, rows]
+      properties:
+        dryRun:
+          type: boolean
+          description: When true, classify the rows and return the plan without writing.
+        rows:
+          type: array
+          maxItems: 5000
+          description: >-
+            Parsed CSV rows. Each row carries its 1-based line number and only
+            the columns present in the header.
+          items:
+            $ref: "#/components/schemas/TaskImportRow"
+    TaskImportRow:
+      type: object
+      required: [line]
+      properties:
+        line:
+          type: integer
+          minimum: 1
+          description: The row's 1-based line in the CSV file.
+        id:
+          type: string
+          description: >-
+            An empty or omitted id creates a Task; a known id updates it; an
+            unknown id is a Row failure. Duplicate ids make every occurrence
+            invalid.
+        title:
+          type: string
+          description: Required and non-empty; an empty title is a Row failure.
+        description:
+          type: string
+          description: An empty cell clears the field.
+        status:
+          type: string
+          description: >-
+            An exact lowercase Status. An empty cell takes `todo` on a create
+            but is a Row failure on an update.
+        priority:
+          type: string
+          description: An exact lowercase Priority; an empty cell clears it.
+        assignee:
+          type: string
+          description: >-
+            The Assignee's email; an unknown email is a Row failure and an
+            empty cell means unassigned.
+        dueDate:
+          type: string
+          description: >-
+            An ISO 8601 date-time with `Z` or an offset; an empty cell clears
+            it.
+    TaskImportPreviewResponse:
+      type: object
+      required: [plan, summary]
+      properties:
+        plan:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskImportPlanEntry"
+        summary:
+          $ref: "#/components/schemas/TaskImportPreviewSummary"
+    TaskImportPlanEntry:
+      type: object
+      required: [line, action]
+      properties:
+        line:
+          type: integer
+        action:
+          type: string
+          enum: [create, update, invalid]
+        id:
+          type: string
+          description: The target Task id for an update.
+        reason:
+          type: string
+          enum:
+            [
+              duplicate_id,
+              not_found,
+              invalid_title,
+              invalid_status,
+              invalid_priority,
+              unknown_assignee,
+              invalid_due_date,
+            ]
+          description: >-
+            The stable seven-token reason vocabulary; present only for invalid
+            entries.
+    TaskImportPreviewSummary:
+      type: object
+      required: [create, update, invalid]
+      properties:
+        create:
+          type: integer
+        update:
+          type: integer
+        invalid:
+          type: integer
+    TaskImportApplyResponse:
+      type: object
+      required: [results, summary]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskImportResultEntry"
+        summary:
+          $ref: "#/components/schemas/TaskImportApplySummary"
+    TaskImportResultEntry:
+      type: object
+      required: [line, status]
+      properties:
+        line:
+          type: integer
+        status:
+          type: string
+          enum: [created, updated, failed]
+        id:
+          type: string
+          description: The Task id for a created or updated row.
+        reason:
+          type: string
+          enum:
+            [
+              duplicate_id,
+              not_found,
+              invalid_title,
+              invalid_status,
+              invalid_priority,
+              unknown_assignee,
+              invalid_due_date,
+            ]
+          description: >-
+            The stable seven-token reason vocabulary; present only for failed
+            entries.
+    TaskImportApplySummary:
+      type: object
+      required: [created, updated, failed]
+      properties:
+        created:
+          type: integer
+        updated:
+          type: integer
+        failed:
+          type: integer
+    PasswordUpdateRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          format: password
+        newPassword:
+          type: string
+          format: password
+  responses:
+    BadRequest:
+      description: The request body is invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Authentication is missing or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: The authenticated user lacks permission.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: The requested resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: The request conflicts with existing state.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: The request rate limit has been exceeded.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+security:
+  - bearerAuth: []
