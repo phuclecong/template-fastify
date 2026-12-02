@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import type { AppInstance } from '../../src/app.js';
+import { ERROR_CODES, ProblemDetailError } from '../../src/lib/errors.js';
 import { useTestApp } from '../support/app.js';
 
 interface ProblemDetail {
@@ -47,6 +48,9 @@ describe('RFC 9457 error envelope', () => {
       },
       async () => ({ ok: true }),
     );
+    app.get('/_test/semantic', async () => {
+      throw new ProblemDetailError(400, ERROR_CODES.invalidRequest, 'A semantic request failure.');
+    });
     app.get('/_test/boom', async () => {
       throw new Error('boom');
     });
@@ -71,6 +75,14 @@ describe('RFC 9457 error envelope', () => {
 
     expect(response.statusCode).toBe(422);
     expectProblem(response.json(), 422, 'validation_error');
+  });
+
+  it('keeps semantic failures at 400 invalid_request', async () => {
+    const response = await app.inject({ method: 'GET', url: '/_test/semantic' });
+
+    expect(response.statusCode).toBe(400);
+    expectProblem(response.json(), 400, 'invalid_request');
+    expect(response.json().detail).toBe('A semantic request failure.');
   });
 
   it('returns a 500 problem detail when a handler throws', async () => {
