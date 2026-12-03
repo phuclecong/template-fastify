@@ -83,6 +83,37 @@ describe('auth rate limiting (per IP, per endpoint)', () => {
     );
   });
 
+  it('limits forgot-password attempts', async () => {
+    for (let attempt = 0; attempt < LIMIT; attempt += 1) {
+      const response = await api(getApp().app).post('/api/v1/auth/forgot-password', {
+        payload: { email: 'nobody@example.com' },
+      });
+      expect(response.statusCode).toBe(202);
+    }
+
+    expectTooManyRequests(
+      await api(getApp().app).post('/api/v1/auth/forgot-password', {
+        payload: { email: 'nobody@example.com' },
+      }),
+    );
+  });
+
+  it('limits reset-password attempts', async () => {
+    for (let attempt = 0; attempt < LIMIT; attempt += 1) {
+      const response = await api(getApp().app).post('/api/v1/auth/reset-password', {
+        payload: { token: 'not-a-real-token', newPassword: PASSWORD },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().code).toBe('invalid_token');
+    }
+
+    expectTooManyRequests(
+      await api(getApp().app).post('/api/v1/auth/reset-password', {
+        payload: { token: 'not-a-real-token', newPassword: PASSWORD },
+      }),
+    );
+  });
+
   it('keys budgets per endpoint so one path does not exhaust another', async () => {
     for (let attempt = 0; attempt < LIMIT; attempt += 1) {
       expect(

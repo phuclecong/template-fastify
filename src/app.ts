@@ -28,6 +28,7 @@ import { authRateLimitPlugin } from './plugins/auth-rate-limit.js';
 import { corsPlugin } from './plugins/cors.js';
 import { errorHandlerPlugin } from './plugins/error-handler.js';
 import { jwtPlugin } from './plugins/jwt.js';
+import { mailerPlugin } from './plugins/mailer.js';
 import { metricsPlugin } from './plugins/metrics.js';
 import { rateLimitPlugin } from './plugins/rate-limit.js';
 import { requestIdPlugin } from './plugins/request-id.js';
@@ -171,6 +172,7 @@ export async function buildApp(options: BuildAppOptions): Promise<AppInstance> {
   app.register(swaggerPlugin);
   app.register(errorHandlerPlugin);
   app.register(jwtPlugin);
+  app.register(mailerPlugin);
   app.register(rateLimitPlugin);
   app.register(authRateLimitPlugin);
   app.register(authGuardsPlugin);

@@ -4,23 +4,35 @@ import { and, eq, isNull, or } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 
 import type { AppInstance } from '../../app.js';
-import { MEMBER_ROLE_ID, roles, sessions, userRoles, users } from '../../db/schema/index.js';
+import {
+  MEMBER_ROLE_ID,
+  passwordResetTokens,
+  roles,
+  sessions,
+  userRoles,
+  users,
+} from '../../db/schema/index.js';
 import {
   createAccessToken,
   generateRefreshToken,
+  generateResetToken,
   hashToken,
 } from '../../lib/auth-tokens.js';
 import { sessionIdFromRequest } from '../../lib/auth-guards.js';
 import { ERROR_CODES, ProblemDetailError } from '../../lib/errors.js';
-import { hashPassword, verifyPassword } from '../../lib/password.js';
+import { buildPasswordResetLink } from '../../lib/mailer.js';
+import { hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from '../../lib/password.js';
 import { normalizeEmail } from '../../lib/text.js';
 import { serializeUser, type UserRow } from '../../lib/user-serializer.js';
 import {
   authResponseSchema,
+  forgotPasswordBodySchema,
+  forgotPasswordEmailSchema,
   loginBodySchema,
   refreshBodySchema,
   refreshResponseSchema,
   registerBodySchema,
+  resetPasswordBodySchema,
 } from './schemas.js';
 
 const DUPLICATE_EMAIL_DETAIL = 'A user with this email already exists.';
@@ -28,6 +40,9 @@ const INVALID_CREDENTIALS_DETAIL = 'Invalid email or password.';
 const INVALID_REFRESH_TOKEN_DETAIL = 'Invalid refresh token.';
 const REFRESH_REUSE_DETAIL = 'Refresh token reuse detected; session revoked.';
 const MEMBER_ROLE_MISSING_DETAIL = 'The Member System Role is not seeded.';
+const INVALID_RESET_TOKEN_DETAIL = 'This reset link is invalid or has expired.';
+const INVALID_EMAIL_DETAIL = 'A valid email address is required.';
+const BLANK_PASSWORD_DETAIL = 'A new password is required.';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -73,10 +88,7 @@ async function issueSession(app: AppInstance, user: UserRow): Promise<IssuedToke
   };
 }
 
-async function findLiveUserByEmail(
-  app: AppInstance,
-  email: string,
-): Promise<UserRow | undefined> {
+async function findLiveUserByEmail(app: AppInstance, email: string): Promise<UserRow | undefined> {
   const [user] = await app.db.orm
     .select()
     .from(users)
@@ -85,11 +97,20 @@ async function findLiveUserByEmail(
   return user;
 }
 
+async function findLiveUserById(app: AppInstance, id: string): Promise<UserRow | undefined> {
+  const [user] = await app.db.orm
+    .select()
+    .from(users)
+    .where(and(eq(users.id, id), isNull(users.deletedAt)))
+    .limit(1);
+  return user;
+}
+
 /**
- * Auth module (phase 1): register, login, refresh, logout.
+ * Auth module (phase 1): register, login, refresh, logout, password reset.
  *
- * Google sign-in and password reset are separate tickets. Every adopted route
- * keeps the contract operationId and applies the shared rate-limit guard.
+ * Google sign-in is a separate ticket. Every adopted route keeps the contract
+ * operationId and applies the shared rate-limit guard.
  */
 export const authModule: FastifyPluginAsyncZod = async (app) => {
   app.post(
@@ -118,11 +139,7 @@ export const authModule: FastifyPluginAsyncZod = async (app) => {
         .where(and(eq(roles.id, MEMBER_ROLE_ID), isNull(roles.deletedAt)))
         .limit(1);
       if (memberRole === undefined) {
-        throw new ProblemDetailError(
-          500,
-          ERROR_CODES.internalError,
-          MEMBER_ROLE_MISSING_DETAIL,
-        );
+        throw new ProblemDetailError(500, ERROR_CODES.internalError, MEMBER_ROLE_MISSING_DETAIL);
       }
 
       const userId = randomUUID();
@@ -238,20 +255,12 @@ export const authModule: FastifyPluginAsyncZod = async (app) => {
         .limit(1);
 
       if (session === undefined) {
-        throw new ProblemDetailError(
-          401,
-          ERROR_CODES.unauthorized,
-          INVALID_REFRESH_TOKEN_DETAIL,
-        );
+        throw new ProblemDetailError(401, ERROR_CODES.unauthorized, INVALID_REFRESH_TOKEN_DETAIL);
       }
 
       const now = new Date();
       if (session.revokedAt !== null || session.expiresAt.getTime() <= now.getTime()) {
-        throw new ProblemDetailError(
-          401,
-          ERROR_CODES.unauthorized,
-          INVALID_REFRESH_TOKEN_DETAIL,
-        );
+        throw new ProblemDetailError(401, ERROR_CODES.unauthorized, INVALID_REFRESH_TOKEN_DETAIL);
       }
 
       if (session.previousRefreshTokenHash === presentedHash) {
@@ -270,11 +279,7 @@ export const authModule: FastifyPluginAsyncZod = async (app) => {
         .where(and(eq(users.id, session.userId), isNull(users.deletedAt)))
         .limit(1);
       if (user === undefined) {
-        throw new ProblemDetailError(
-          401,
-          ERROR_CODES.unauthorized,
-          INVALID_REFRESH_TOKEN_DETAIL,
-        );
+        throw new ProblemDetailError(401, ERROR_CODES.unauthorized, INVALID_REFRESH_TOKEN_DETAIL);
       }
 
       const refreshToken = generateRefreshToken();
@@ -296,6 +301,139 @@ export const authModule: FastifyPluginAsyncZod = async (app) => {
         refreshToken,
         user: await serializeUser(app.db, user),
       };
+    },
+  );
+
+  app.post(
+    '/forgot-password',
+    {
+      schema: {
+        tags: ['auth'],
+        summary: 'Request a Password reset link by email',
+        body: forgotPasswordBodySchema,
+      },
+      config: { operationId: 'forgotPassword' },
+      preHandler: app.authRateLimit,
+    },
+    async (request, reply) => {
+      // A malformed address is a contract 400; a missing field was already a
+      // schema 422 before the handler ran.
+      const parsed = forgotPasswordEmailSchema.safeParse(request.body.email.trim());
+      if (!parsed.success) {
+        throw new ProblemDetailError(400, ERROR_CODES.validationError, INVALID_EMAIL_DETAIL);
+      }
+
+      const user = await findLiveUserByEmail(app, normalizeEmail(parsed.data));
+      if (user !== undefined) {
+        const now = new Date();
+        const expiresInMinutes = app.config.passwordResetTokenExpireMinutes;
+        const token = generateResetToken();
+
+        // Only the newest request may be redeemed; commit before delivery so a
+        // fast click cannot outrun the token row.
+        await app.db.orm.transaction(async (tx) => {
+          await tx.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, user.id));
+          await tx.insert(passwordResetTokens).values({
+            id: randomUUID(),
+            userId: user.id,
+            tokenHash: hashToken(token),
+            createdAt: now,
+            expiresAt: new Date(now.getTime() + expiresInMinutes * 60_000),
+          });
+        });
+
+        try {
+          await app.mailer.sendPasswordReset({
+            to: user.email,
+            resetLink: buildPasswordResetLink(app.config, token),
+            expiresInMinutes,
+          });
+        } catch (error) {
+          // Never log the address or token; keep the 202 uniform.
+          app.log.error({ err: error }, 'Password reset email delivery failed.');
+        }
+      }
+
+      // Live, unknown, and Deleted accounts are indistinguishable.
+      return reply.code(202).send();
+    },
+  );
+
+  app.post(
+    '/reset-password',
+    {
+      schema: {
+        tags: ['auth'],
+        summary: 'Complete a Password reset with a Reset token',
+        body: resetPasswordBodySchema,
+      },
+      config: { operationId: 'resetPassword' },
+      preHandler: app.authRateLimit,
+    },
+    async (request, reply) => {
+      const { token, newPassword } = request.body;
+      if (newPassword.trim() === '') {
+        throw new ProblemDetailError(400, ERROR_CODES.validationError, BLANK_PASSWORD_DETAIL);
+      }
+      if (newPassword.length < MIN_PASSWORD_LENGTH) {
+        throw new ProblemDetailError(
+          400,
+          ERROR_CODES.validationError,
+          `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
+        );
+      }
+
+      const now = new Date();
+      const [record] = await app.db.orm
+        .select()
+        .from(passwordResetTokens)
+        .where(eq(passwordResetTokens.tokenHash, hashToken(token)))
+        .limit(1);
+      if (
+        record === undefined ||
+        record.usedAt !== null ||
+        record.expiresAt.getTime() <= now.getTime()
+      ) {
+        throw new ProblemDetailError(400, ERROR_CODES.invalidToken, INVALID_RESET_TOKEN_DETAIL);
+      }
+
+      const user = await findLiveUserById(app, record.userId);
+      if (user === undefined) {
+        throw new ProblemDetailError(400, ERROR_CODES.invalidToken, INVALID_RESET_TOKEN_DETAIL);
+      }
+
+      const hashedPassword = await hashPassword(newPassword);
+
+      await app.db.orm.transaction(async (tx) => {
+        // Consume atomically so two concurrent redemptions cannot both succeed.
+        const consumed = await tx
+          .update(passwordResetTokens)
+          .set({ usedAt: now })
+          .where(and(eq(passwordResetTokens.id, record.id), isNull(passwordResetTokens.usedAt)))
+          .returning({ id: passwordResetTokens.id });
+        if (consumed.length !== 1) {
+          throw new ProblemDetailError(400, ERROR_CODES.invalidToken, INVALID_RESET_TOKEN_DETAIL);
+        }
+
+        await tx
+          .update(users)
+          .set({
+            hashedPassword,
+            passwordVersion: (user.passwordVersion ?? 0) + 1,
+            updatedAt: now,
+            updatedBy: user.id,
+          })
+          .where(eq(users.id, user.id));
+
+        // Every session issued before the reset stops working, including
+        // refresh tokens and Google-issued sessions.
+        await tx
+          .update(sessions)
+          .set({ revokedAt: now })
+          .where(and(eq(sessions.userId, user.id), isNull(sessions.revokedAt)));
+      });
+
+      return reply.code(204).send();
     },
   );
 
