@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../../src/app.js';
@@ -248,6 +249,26 @@ describe('GET /api/v1/users', () => {
       ]),
     );
     expect(statuses[retired]).toBe('inactive');
+  });
+
+  it('reflects a Role rename and status change on the next response', async () => {
+    const app = getApp().app;
+    const registered = await register(app, {
+      name: 'Ada Lovelace',
+      email: 'ada@example.com',
+    });
+
+    await getApp()
+      .db.orm.update(roles)
+      .set({ title: 'Associate', status: 'inactive' })
+      .where(eq(roles.id, MEMBER_ROLE_ID));
+
+    const response = await list(app, registered.accessToken, '?q=ada@example.com');
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()[0].roles).toEqual([
+      { id: MEMBER_ROLE_ID, title: 'Associate', status: 'inactive' },
+    ]);
   });
 
   it('sorts by name descending', async () => {
