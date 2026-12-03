@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { roles } from '../db/schema/index.js';
+import { toIsoInstant } from './time.js';
 
 /** A Role row as stored; deletion columns are never serialized. */
 export type RoleRow = typeof roles.$inferSelect;
@@ -56,8 +57,8 @@ export function serializeRole(row: RoleRow): SerializedRole {
     title: row.title,
     description: row.description,
     status: row.status === 'inactive' ? 'inactive' : 'active',
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
+    createdAt: toIsoInstant(row.createdAt),
+    updatedAt: toIsoInstant(row.updatedAt),
     createdBy: row.createdBy,
     updatedBy: row.updatedBy,
   };

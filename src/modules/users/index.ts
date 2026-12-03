@@ -3,16 +3,12 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 
 import type { AppInstance } from '../../app.js';
-import {
-  ADMIN_ROLE_ID,
-  roles,
-  sessions,
-  tasks,
-  userRoles,
-  users,
-} from '../../db/schema/index.js';
-import { authenticatedUser } from '../../lib/auth-guards.js';
-import { ERROR_CODES, ProblemDetailError, type ErrorCode } from '../../lib/errors.js';
+import { ADMIN_ROLE_ID, roles, sessions, tasks, userRoles, users } from '../../db/schema/index.js';
+import { advanceAuditTime, markDeleted } from '../../lib/audit.js';
+import { authenticatedUser, isAdministrator } from '../../lib/auth-guards.js';
+import { ERROR_CODES, ProblemDetailError } from '../../lib/errors.js';
+import { addHandParsedJsonBodyParser, jsonObjectBody } from '../../lib/json-body.js';
+import { INVALID_SORT_FIELD_DETAIL, nonNegativeIntSchema } from '../../lib/query-schemas.js';
 import { escapeLike } from '../../lib/text.js';
 import { serializeUser, userResponseSchema, type UserRow } from '../../lib/user-serializer.js';
 
@@ -21,8 +17,6 @@ const SELF_DELETE_DETAIL = 'An admin cannot delete their own account.';
 const LAST_ADMIN_DELETE_DETAIL = 'Cannot delete the last admin.';
 const LAST_ADMINISTRATOR_DETAIL =
   'Cannot remove the Administrator role from the last administrator.';
-const INVALID_SORT_FIELD_DETAIL = 'Unknown sort field.';
-const MALFORMED_BODY_DETAIL = 'The request body is malformed.';
 const INVALID_ROLE_IDS_DETAIL = 'The roleIds field must be an array of non-empty strings.';
 const EMPTY_ROLES_DETAIL = 'A user must hold at least one role.';
 const DUPLICATE_ROLES_DETAIL = 'The role set contains duplicate role ids.';
@@ -30,28 +24,6 @@ const UNKNOWN_ROLE_DETAIL = 'One or more role ids do not identify a live role.';
 const INACTIVE_ROLE_DETAIL = 'A role that is not already held is inactive.';
 const NAME_REQUIRED_DETAIL = 'A name is required.';
 const NAME_LENGTH_DETAIL = 'The name must be between 1 and 100 characters.';
-
-/**
- * Sentinel returned by the hand-parsed body parsers for anything that is not
- * parseable JSON. Identity comparison is safe because only those parsers
- * produce it.
- */
-const MALFORMED_BODY = Object.freeze({ malformed: true });
-
-function malformedBody(code: ErrorCode): ProblemDetailError {
-  return new ProblemDetailError(400, code, MALFORMED_BODY_DETAIL);
-}
-
-/** Require the hand-parsed request body to be a JSON object. */
-function jsonObjectBody(body: unknown, code: ErrorCode): Record<string, unknown> {
-  if (body === MALFORMED_BODY) {
-    throw malformedBody(code);
-  }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    throw malformedBody(code);
-  }
-  return body as Record<string, unknown>;
-}
 
 /**
  * Validate the profile name exactly as the reference does.
@@ -95,12 +67,6 @@ function roleIdsFrom(body: Record<string, unknown>): string[] {
   }
   return value as string[];
 }
-
-const nonNegativeIntSchema = z.preprocess(
-  // An empty number is a parse failure (422), not zero, matching the reference.
-  (value) => (typeof value === 'string' && value.trim() === '' ? Number.NaN : value),
-  z.coerce.number().int().min(0),
-);
 
 const listUsersQuerySchema = z.object({
   q: z.string().optional(),
@@ -185,19 +151,7 @@ async function liveAdministratorCount(
  * never yields 422 for these endpoints.
  */
 const handParsedRoutes: FastifyPluginAsyncZod = async (scope) => {
-  scope.removeContentTypeParser('application/json');
-  scope.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
-    const raw = typeof body === 'string' ? body : body.toString('utf8');
-    if (raw.length === 0) {
-      done(null, MALFORMED_BODY);
-      return;
-    }
-    try {
-      done(null, JSON.parse(raw) as unknown);
-    } catch {
-      done(null, MALFORMED_BODY);
-    }
-  });
+  addHandParsedJsonBodyParser(scope);
 
   scope.patch(
     '/me',
@@ -212,11 +166,11 @@ const handParsedRoutes: FastifyPluginAsyncZod = async (scope) => {
     },
     async (request) => {
       const user = authenticatedUser(request);
-      const name = profileName(jsonObjectBody(request.body, ERROR_CODES.validationError));
+      const name = profileName(jsonObjectBody(request.body, { code: ERROR_CODES.validationError }));
 
       // `touch(user, user.id)`: createdAt/createdBy are untouched, and even a
       // same-value name advances the updated pair.
-      const updatedAt = new Date(Math.max(Date.now(), user.updatedAt.getTime() + 1));
+      const updatedAt = advanceAuditTime(user.updatedAt);
       const [updated] = await scope.db.orm
         .update(users)
         .set({ name, updatedAt, updatedBy: user.id })
@@ -251,7 +205,9 @@ const handParsedRoutes: FastifyPluginAsyncZod = async (scope) => {
         throw new ProblemDetailError(404, ERROR_CODES.notFound, USER_NOT_FOUND_DETAIL);
       }
 
-      const roleIds = roleIdsFrom(jsonObjectBody(request.body, ERROR_CODES.invalidRequest));
+      const roleIds = roleIdsFrom(
+        jsonObjectBody(request.body, { code: ERROR_CODES.invalidRequest }),
+      );
 
       if (roleIds.length === 0) {
         throw new ProblemDetailError(400, ERROR_CODES.emptyRoles, EMPTY_ROLES_DETAIL);
@@ -306,9 +262,7 @@ const handParsedRoutes: FastifyPluginAsyncZod = async (scope) => {
 
         // Replace the whole set atomically; the join table has no soft-delete.
         await tx.delete(userRoles).where(eq(userRoles.userId, target.id));
-        await tx
-          .insert(userRoles)
-          .values(roleIds.map((roleId) => ({ userId: target.id, roleId })));
+        await tx.insert(userRoles).values(roleIds.map((roleId) => ({ userId: target.id, roleId })));
         const [row] = await tx
           .update(users)
           .set({ updatedAt: now, updatedBy: admin.id })
@@ -363,11 +317,7 @@ export const usersModule: FastifyPluginAsyncZod = async (app) => {
 
       const sortKey = sortColumn(query._sort);
       if (sortKey === undefined) {
-        throw new ProblemDetailError(
-          400,
-          ERROR_CODES.validationError,
-          INVALID_SORT_FIELD_DETAIL,
-        );
+        throw new ProblemDetailError(400, ERROR_CODES.validationError, INVALID_SORT_FIELD_DETAIL);
       }
 
       const [counted] = await app.db.orm
@@ -409,17 +359,9 @@ export const usersModule: FastifyPluginAsyncZod = async (app) => {
 
       const now = new Date();
       await app.db.orm.transaction(async (tx) => {
-        const [adminLink] = await tx
-          .select({ userId: userRoles.userId })
-          .from(userRoles)
-          .where(
-            and(eq(userRoles.userId, target.id), eq(userRoles.roleId, ADMIN_ROLE_ID)),
-          )
-          .limit(1);
-
         // Last-admin protection is checked before self-deletion, matching the
         // reference: a sole administrator deleting themselves sees this detail.
-        if (adminLink !== undefined) {
+        if (await isAdministrator(tx, target.id)) {
           await tx
             .select({ id: roles.id })
             .from(roles)
@@ -427,11 +369,7 @@ export const usersModule: FastifyPluginAsyncZod = async (app) => {
             .for('update');
 
           if ((await liveAdministratorCount(tx)) <= 1) {
-            throw new ProblemDetailError(
-              403,
-              ERROR_CODES.forbidden,
-              LAST_ADMIN_DELETE_DETAIL,
-            );
+            throw new ProblemDetailError(403, ERROR_CODES.forbidden, LAST_ADMIN_DELETE_DETAIL);
           }
         }
 
@@ -449,15 +387,7 @@ export const usersModule: FastifyPluginAsyncZod = async (app) => {
           .update(sessions)
           .set({ revokedAt: now })
           .where(and(eq(sessions.userId, target.id), isNull(sessions.revokedAt)));
-        await tx
-          .update(users)
-          .set({
-            deletedAt: now,
-            deletedBy: admin.id,
-            updatedAt: now,
-            updatedBy: admin.id,
-          })
-          .where(eq(users.id, target.id));
+        await tx.update(users).set(markDeleted(admin.id, now)).where(eq(users.id, target.id));
       });
 
       return reply.code(204).send();

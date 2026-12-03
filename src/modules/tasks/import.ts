@@ -7,9 +7,10 @@ import { z } from 'zod';
 
 import type { DbClient } from '../../db/client.js';
 import { tasks, users } from '../../db/schema/index.js';
-import { stampCreation, touch } from '../../lib/audit.js';
+import { advanceAuditTime, stampCreation, touch } from '../../lib/audit.js';
 import { authenticatedUser } from '../../lib/auth-guards.js';
 import { ERROR_CODES, ProblemDetailError } from '../../lib/errors.js';
+import { addHandParsedJsonBodyParser } from '../../lib/json-body.js';
 import { TASK_PRIORITIES, TASK_STATUSES, type TaskRow } from '../../lib/task-serializer.js';
 import { awareDateTimeSchema } from '../../lib/time.js';
 import { publishTaskEvent } from '../events/bus.js';
@@ -335,7 +336,7 @@ async function applyImportDecision(
   }
 
   // Guarantee the audit pair advances even within the same millisecond.
-  const now = new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1));
+  const now = advanceAuditTime(existing.updatedAt);
   Object.assign(changes, touch(actorId, now));
 
   await tx.update(tasks).set(changes).where(eq(tasks.id, existing.id));
@@ -427,22 +428,15 @@ async function enforceImportBodyLimit(
  * not affect the other Task routes.
  */
 export const importTasksModule: FastifyPluginAsyncZod = async (scope) => {
-  scope.removeContentTypeParser('application/json');
-  scope.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
-    const raw = typeof body === 'string' ? body : body.toString('utf8');
-    try {
-      done(null, JSON.parse(raw) as unknown);
-    } catch {
-      done(
-        new ProblemDetailError(
-          422,
-          ERROR_CODES.validationError,
-          'The request body must be valid JSON.',
-        ),
-        undefined,
-      );
-    }
-  });
+  addHandParsedJsonBodyParser(
+    scope,
+    () =>
+      new ProblemDetailError(
+        422,
+        ERROR_CODES.validationError,
+        'The request body must be valid JSON.',
+      ),
+  );
 
   scope.post(
     '/import',

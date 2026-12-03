@@ -156,7 +156,8 @@ Dashboard aggregates, soft-delete invisibility, and the RFC 9457
 3. **CORS preflight metadata was aligned (configuration, not a contract
    change).** `src/plugins/cors.ts` now uses the reference's 600-second
    max-age, reflects the requested allow-headers (rather than a fixed list),
-   and advertises `QUERY` alongside the standard methods.
+   and at the time also advertised `QUERY`; `QUERY` was later removed because
+   the API uses no non-standard verbs.
 
 4. **Accepted: Fastify exposes `X-Total-Count`, `Content-Disposition`, and
    `X-Request-Id` cross-origin; FastAPI exposed none.** This is additive and

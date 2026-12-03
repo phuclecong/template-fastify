@@ -2,12 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { AppInstance } from '../../src/app.js';
 import type { DbClient } from '../../src/db/client.js';
-import {
-  ADMIN_ROLE_ID,
-  MEMBER_ROLE_ID,
-  userRoles,
-  users,
-} from '../../src/db/schema/index.js';
+import { ADMIN_ROLE_ID, MEMBER_ROLE_ID, userRoles, users } from '../../src/db/schema/index.js';
 import { hashPassword } from '../../src/lib/password.js';
 import { api } from './request.js';
 
@@ -41,10 +36,7 @@ export interface CreateUserOptions extends SeedUserOptions {
  * reference helpers produce. It is the only way to seed an Administrator or a
  * Deleted row because both have no HTTP birth path.
  */
-export async function createUser(
-  db: DbClient,
-  options: CreateUserOptions = {},
-): Promise<string> {
+export async function createUser(db: DbClient, options: CreateUserOptions = {}): Promise<string> {
   const id = options.id ?? randomUUID();
   const hashedPassword = await hashPassword(options.password ?? PASSWORD);
   const now = options.createdAt ?? new Date();

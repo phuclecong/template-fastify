@@ -50,3 +50,14 @@ export function markDeleted(actorId: string | null, now: Date = new Date()): Del
     ...touch(actorId, now),
   };
 }
+
+/**
+ * The next audit instant for a row whose previous `updatedAt` is `previous`.
+ *
+ * JavaScript dates have millisecond resolution, so a read-then-write in the
+ * same millisecond would leave `updatedAt` unchanged. Advancing by at least
+ * 1 ms guarantees the pair moves on every write, matching the reference.
+ */
+export function advanceAuditTime(previous: Date, now: Date = new Date()): Date {
+  return new Date(Math.max(now.getTime(), previous.getTime() + 1));
+}

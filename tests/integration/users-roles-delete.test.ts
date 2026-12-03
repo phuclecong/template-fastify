@@ -5,19 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../../src/app.js';
 import type { DbClient } from '../../src/db/client.js';
-import {
-  ADMIN_ROLE_ID,
-  MEMBER_ROLE_ID,
-  roles,
-  tasks,
-} from '../../src/db/schema/index.js';
-import {
-  adminToken,
-  auth,
-  createAdmin,
-  PASSWORD,
-  tokenFor,
-} from '../support/auth.js';
+import { ADMIN_ROLE_ID, MEMBER_ROLE_ID, roles, tasks } from '../../src/db/schema/index.js';
+import { adminToken, auth, createAdmin, PASSWORD, tokenFor } from '../support/auth.js';
 import { useTestApp } from '../support/app.js';
 import { assertContractResponse } from '../support/contract.js';
 import { api } from '../support/request.js';
@@ -72,12 +61,7 @@ async function newRole(
   return response.json();
 }
 
-function setRoles(
-  app: AppInstance,
-  token: string,
-  userId: string,
-  roleIds: string[],
-) {
+function setRoles(app: AppInstance, token: string, userId: string, roleIds: string[]) {
   return api(app).put(`${USERS_URL}/${userId}/roles`, {
     payload: { roleIds },
     headers: auth(token),
@@ -157,9 +141,7 @@ describe('PUT /api/v1/users/{id}/roles', () => {
     expect(first.statusCode).toBe(200);
     expect(second.statusCode).toBe(200);
     const body = second.json();
-    expect(body.roles).toEqual([
-      { id: MEMBER_ROLE_ID, title: 'Member', status: 'active' },
-    ]);
+    expect(body.roles).toEqual([{ id: MEMBER_ROLE_ID, title: 'Member', status: 'active' }]);
     expect(body.updatedBy).toBe(adminId);
     expect(body.createdAt).toBe(first.json().createdAt);
     expect(body.updatedAt).not.toBe(first.json().updatedAt);
@@ -255,10 +237,7 @@ describe('PUT /api/v1/users/{id}/roles', () => {
     const token = await adminToken(app, getApp().db);
     const member = await register(app);
 
-    const response = await setRoles(app, token, member.id, [
-      'rol_missing',
-      'rol_missing',
-    ]);
+    const response = await setRoles(app, token, member.id, ['rol_missing', 'rol_missing']);
 
     expect(response.statusCode).toBe(400);
     expect(response.json().code).toBe('duplicate_roles');
@@ -290,10 +269,7 @@ describe('PUT /api/v1/users/{id}/roles', () => {
     const member = await register(app);
     const retired = await newRole(app, token, { title: 'Retired', status: 'inactive' });
 
-    const response = await setRoles(app, token, member.id, [
-      retired.id,
-      'rol_missing',
-    ]);
+    const response = await setRoles(app, token, member.id, [retired.id, 'rol_missing']);
 
     expect(response.statusCode).toBe(400);
     expect(response.json().code).toBe('unknown_role');
@@ -352,19 +328,15 @@ describe('PUT /api/v1/users/{id}/roles', () => {
     const app = getApp().app;
     const token = await adminToken(app, getApp().db);
 
-    const unknown = await setRoles(
-      app,
-      token,
-      '00000000-0000-0000-0000-000000000000',
-      [MEMBER_ROLE_ID],
-    );
+    const unknown = await setRoles(app, token, '00000000-0000-0000-0000-000000000000', [
+      MEMBER_ROLE_ID,
+    ]);
     expect(unknown.statusCode).toBe(404);
     expect(unknown.json().code).toBe('not_found');
 
     const member = await register(app);
     expect(
-      (await api(app).delete(`${USERS_URL}/${member.id}`, { headers: auth(token) }))
-        .statusCode,
+      (await api(app).delete(`${USERS_URL}/${member.id}`, { headers: auth(token) })).statusCode,
     ).toBe(204);
     const deleted = await setRoles(app, token, member.id, [MEMBER_ROLE_ID]);
     expect(deleted.statusCode).toBe(404);
@@ -515,10 +487,7 @@ describe('DELETE /api/v1/users/{id}', () => {
     });
     expect(response.statusCode).toBe(204);
 
-    const [row] = await getApp().db.orm
-      .select()
-      .from(tasks)
-      .where(eq(tasks.id, taskId));
+    const [row] = await getApp().db.orm.select().from(tasks).where(eq(tasks.id, taskId));
     expect(row?.assigneeId).toBeNull();
     expect(row?.updatedBy).toBe(adminId);
     expect(row?.deletedAt).not.toBeNull();
@@ -589,10 +558,9 @@ describe('DELETE /api/v1/users/{id}', () => {
     const app = getApp().app;
     const token = await adminToken(app, getApp().db);
 
-    const unknown = await api(app).delete(
-      `${USERS_URL}/00000000-0000-0000-0000-000000000000`,
-      { headers: auth(token) },
-    );
+    const unknown = await api(app).delete(`${USERS_URL}/00000000-0000-0000-0000-000000000000`, {
+      headers: auth(token),
+    });
     expect(unknown.statusCode).toBe(404);
     expect(unknown.json().code).toBe('not_found');
     await assertContractResponse('deleteUser', 404, unknown.json());
@@ -609,8 +577,7 @@ describe('DELETE /api/v1/users/{id}', () => {
     const token = await tokenFor(app, 'admin@example.com');
 
     expect(
-      (await api(app).delete(`${USERS_URL}/${member.id}`, { headers: auth(token) }))
-        .statusCode,
+      (await api(app).delete(`${USERS_URL}/${member.id}`, { headers: auth(token) })).statusCode,
     ).toBe(204);
 
     const listing = await api(app).get(USERS_URL, { headers: auth(token) });
@@ -641,8 +608,7 @@ describe('DELETE /api/v1/users/{id}', () => {
     const token = await tokenFor(app, 'admin@example.com');
 
     expect(
-      (await api(app).delete(`${USERS_URL}/${member.id}`, { headers: auth(token) }))
-        .statusCode,
+      (await api(app).delete(`${USERS_URL}/${member.id}`, { headers: auth(token) })).statusCode,
     ).toBe(204);
 
     const meAfter = await api(app).get(`${USERS_URL}/me`, {
@@ -683,8 +649,7 @@ describe('DELETE /api/v1/users/{id}', () => {
     const token = await tokenFor(app, 'admin1@example.com');
 
     expect(
-      (await api(app).delete(`${USERS_URL}/${admin2Id}`, { headers: auth(token) }))
-        .statusCode,
+      (await api(app).delete(`${USERS_URL}/${admin2Id}`, { headers: auth(token) })).statusCode,
     ).toBe(204);
 
     const demote = await setRoles(app, token, admin1Id, [MEMBER_ROLE_ID]);
@@ -699,8 +664,7 @@ describe('DELETE /api/v1/users/{id}', () => {
     const token = await tokenFor(app, 'admin@example.com');
 
     expect(
-      (await api(app).delete(`${USERS_URL}/${first.id}`, { headers: auth(token) }))
-        .statusCode,
+      (await api(app).delete(`${USERS_URL}/${first.id}`, { headers: auth(token) })).statusCode,
     ).toBe(204);
 
     const again = await register(app, { name: 'Ada Again', email: 'ada@example.com' });

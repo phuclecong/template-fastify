@@ -26,20 +26,21 @@ prepared statements, which is compatible with common poolers.
 
 Copy [.env.example](../../.env.example) and set at least:
 
-| Variable                         | Production guidance                                            |
-| -------------------------------- | -------------------------------------------------------------- |
-| `NODE_ENV`                       | `production`                                                   |
-| `HOST` / `PORT`                  | `0.0.0.0` / `8000` (the container's exposed port)              |
-| `API_PREFIX`                     | Keep `/api/v1` for contract compatibility                      |
-| `DATABASE_URL`                   | The production PostgreSQL URL                                  |
-| `JWT_SECRET`                     | `openssl rand -hex 32`; never ship the development placeholder |
-| `CORS_ORIGINS`                   | JSON array of the Host and Remote browser origins              |
-| `FRONTEND_BASE_URL`              | Frontend origin used in reset links                            |
-| `PROBLEMS_BASE_URL`              | Public base URI for RFC 9457 problem `type` values             |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Set both or neither; used by the seed                          |
-| `DOCS_ENABLED`                   | `true` only if `/docs` should be publicly reachable            |
-| `METRICS_ENABLED`                | `true` only when a scraper reaches `/metrics` internally       |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`    | OTLP/HTTP collector URL; unset disables tracing                |
+| Variable                         | Production guidance                                              |
+| -------------------------------- | ---------------------------------------------------------------- |
+| `NODE_ENV`                       | `production`                                                     |
+| `HOST` / `PORT`                  | `0.0.0.0` / `8000` (the container's exposed port)                |
+| `API_PREFIX`                     | Keep `/api/v1` for contract compatibility                        |
+| `DATABASE_URL`                   | The production PostgreSQL URL                                    |
+| `JWT_SECRET`                     | `openssl rand -hex 32`; never ship the development placeholder   |
+| `CORS_ORIGINS`                   | JSON array of the Host and Remote browser origins                |
+| `FRONTEND_BASE_URL`              | Frontend origin used in reset links                              |
+| `PROBLEMS_BASE_URL`              | Public base URI for RFC 9457 problem `type` values               |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Set both or neither; used by the seed                            |
+| `STARTUP_MIGRATIONS_ENABLED`     | `true` (default); migrate and seed before listening              |
+| `DOCS_ENABLED`                   | `true` only if `/docs` should be publicly reachable              |
+| `METRICS_ENABLED`                | `false` (default); `true` only when a scraper reaches `/metrics` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`    | OTLP/HTTP collector URL; unset disables tracing                  |
 
 `ADMIN_EMAIL` without `ADMIN_PASSWORD` (or the reverse) aborts the seed.
 Without `SMTP_HOST`, the service still starts and `POST
@@ -54,23 +55,25 @@ docker build -t template-fastify:$(git rev-parse --short HEAD) .
 
 Tag every deploy; keep the previous tag for rollback.
 
-## 4. Apply migrations and seed
+## 4. Migrations and seed
 
-The server does **not** migrate or seed on startup. Run the one-off jobs
-against the target database before starting the new image:
+The entrypoint applies pending migrations and the idempotent seed (System Roles
+plus the optional first Administrator) **before `listen()`**, under a fixed
+PostgreSQL advisory lock. This is safe on a fresh database (the baseline
+migration creates every table), on an already-migrated database (both steps are
+no-ops), and with several containers starting at once (the lock serializes
+them). A failure exits non-zero after releasing the lock and closing the pool.
+
+The toggle is `STARTUP_MIGRATIONS_ENABLED` (default `true`). Disable it only
+when an orchestrator runs the jobs out of band:
 
 ```bash
 docker run --rm --env-file .env template-fastify:latest node dist/db/migrate.js
 docker run --rm --env-file .env template-fastify:latest node dist/db/seed.js
 ```
 
-Both jobs are idempotent and safe to re-run. For a database whose tables already
-match the baseline (for example a cloned Supabase database), stamp the baseline
-instead of running its DDL:
-
-```bash
-docker run --rm --env-file .env template-fastify:latest node dist/db/baseline.js
-```
+For a database whose tables already match the baseline (for example a clone),
+stamp the baseline instead of running its DDL with `node dist/db/baseline.js`.
 
 ## 5. Run the service
 
@@ -87,19 +90,23 @@ Verify:
 
 ```bash
 curl -fsS http://127.0.0.1:8000/api/v1/health   # {"status":"ok"}
-curl -fsS http://127.0.0.1:8000/ready            # {"status":"ok","database":"up"}
+curl -fsS http://127.0.0.1:8000/api/v1/ready    # {"status":"ok","database":"up"}
 ```
+
+`GET /api/v1/health` is liveness only; `GET /api/v1/ready` also checks the
+database. Neither is part of the frozen contract. `GET /metrics` is top-level
+and off by default.
 
 ## Docker Compose
 
 For local development or a small single-host deployment:
 
 ```bash
-docker compose up -d db
-docker compose run --rm app node dist/db/migrate.js
-docker compose run --rm app node dist/db/seed.js
-docker compose up -d --build app
+docker compose up -d --build
 ```
+
+Compose waits for PostgreSQL to be healthy; the app then migrates and seeds
+itself under the advisory lock before serving traffic.
 
 `docker-compose.yml` starts PostgreSQL (`db`) and the app (`app`) with sensible
 defaults. The app is published on `APP_PORT` (default `8000`); PostgreSQL is
@@ -109,15 +116,16 @@ published on `POSTGRES_PORT` (default `5432`). Override credentials with
 ### Observability profile
 
 ```bash
-OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
+METRICS_ENABLED=true OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
   docker compose --profile observability up --build
 ```
 
 The profile adds an OTel Collector, Prometheus, Tempo, and Grafana. Grafana is
 at `:3000`, Prometheus at `:9090`, Tempo at `:3200`. The collector configuration
 is in [observability/otel-collector-config.yaml](../../observability/otel-collector-config.yaml).
-`/metrics` and `/ready` are operational endpoints outside `docs/openapi.yaml`;
-keep them on the internal network behind the reverse proxy.
+`/metrics` is off by default, so set `METRICS_ENABLED=true` for Prometheus to
+scrape it. `/metrics` and `/api/v1/ready` are operational endpoints outside
+`docs/openapi.yaml`; keep them on the internal network behind the reverse proxy.
 
 ## Reverse proxy and SSE
 
@@ -137,13 +145,17 @@ The service also sends `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
 
 ## Upgrade and rollback
 
-1. Tag and build the new image.
-2. Run `dist/db/migrate.js` from the new image (migrations are additive for the
-   frozen contract).
-3. Deploy the new tag; keep the previous tag running until health and readiness
-   pass.
-4. Roll back by starting the previous image tag. Do not reverse a migration
-   unless the rollback plan explicitly includes it.
+1. Tag and build the new image, and record both the tag and image digest.
+2. Deploy the new tag; startup applies migrations under the advisory lock
+   (migrations are additive for the frozen contract). Keep the previous tag and
+   digest available.
+3. Wait for `/api/v1/health` and `/api/v1/ready` to pass before discarding the
+   previous release.
+4. Roll back by starting the previous image tag/digest. Do not reverse a
+   migration unless the rollback plan explicitly includes it.
+
+The full backup, rollback, and post-rollback verification procedure is in
+[rollback.md](rollback.md).
 
 ## Scaling limits
 

@@ -4,5 +4,11 @@ coverage
 .pnpm-store
 src/contract/openapi.ts
 src/db/migrations
+# The frozen contract and the original requirement text are authoritative and
+# deliberately not reformatted.
+docs/openapi.yaml
+docs/feature/spec.md
+# Vendored agent skill bundles, not project source.
+.agents
 *.log
 .DS_Store

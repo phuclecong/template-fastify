@@ -3,6 +3,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 
 import { sessions, users } from '../../db/schema/index.js';
+import { advanceAuditTime } from '../../lib/audit.js';
 import { authenticatedUser, sessionIdFromRequest } from '../../lib/auth-guards.js';
 import { ERROR_CODES, ProblemDetailError } from '../../lib/errors.js';
 import { hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from '../../lib/password.js';
@@ -61,7 +62,7 @@ export const passwordModule: FastifyPluginAsyncZod = async (app) => {
       const hashedPassword = await hashPassword(newPassword);
       const now = new Date();
       // `touch(user, user.id)`; guarantee the audit timestamp advances.
-      const updatedAt = new Date(Math.max(now.getTime(), user.updatedAt.getTime() + 1));
+      const updatedAt = advanceAuditTime(user.updatedAt, now);
 
       await app.db.orm.transaction(async (tx) => {
         await tx

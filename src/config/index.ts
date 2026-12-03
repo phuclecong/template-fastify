@@ -57,7 +57,7 @@ const envSchema = z.object({
   DATABASE_URL: z
     .string()
     .min(1)
-    .default('postgresql://postgres:postgres@localhost:5432/template_fastify'),
+    .default('postgresql://template:template@localhost:5432/template_fastify'),
   DB_POOL_MAX: z.coerce.number().int().min(1).default(10),
   DB_SCHEMA: optionalString,
 
@@ -97,6 +97,9 @@ const envSchema = z.object({
   ADMIN_NAME: z.string().default('Admin'),
   ADMIN_EMAIL: optionalEmail,
   ADMIN_PASSWORD: optionalString,
+
+  // Applied by the entrypoint before listen; buildApp() (tests) never runs it.
+  STARTUP_MIGRATIONS_ENABLED: booleanString.default(true),
 
   DOCS_ENABLED: booleanString.default(true),
   METRICS_ENABLED: booleanString.default(false),
@@ -141,6 +144,7 @@ export type Config = {
   adminName: string;
   adminEmail: string | undefined;
   adminPassword: string | undefined;
+  startupMigrationsEnabled: boolean;
   docsEnabled: boolean;
   metricsEnabled: boolean;
   otelExporterOtlpEndpoint: string | undefined;
@@ -201,6 +205,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     adminName: parsed.ADMIN_NAME,
     adminEmail: parsed.ADMIN_EMAIL,
     adminPassword: parsed.ADMIN_PASSWORD,
+    startupMigrationsEnabled: parsed.STARTUP_MIGRATIONS_ENABLED,
     docsEnabled: parsed.DOCS_ENABLED,
     metricsEnabled: parsed.METRICS_ENABLED,
     otelExporterOtlpEndpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT,

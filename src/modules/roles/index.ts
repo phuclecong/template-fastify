@@ -6,9 +6,16 @@ import { z } from 'zod';
 
 import type { AppInstance } from '../../app.js';
 import { roles, SYSTEM_ROLE_IDS, userRoles, users } from '../../db/schema/index.js';
-import { markDeleted } from '../../lib/audit.js';
+import { advanceAuditTime, markDeleted, stampCreation } from '../../lib/audit.js';
 import { authenticatedUser } from '../../lib/auth-guards.js';
 import { ERROR_CODES, ProblemDetailError } from '../../lib/errors.js';
+import { addHandParsedJsonBodyParser, jsonObjectBody } from '../../lib/json-body.js';
+import { isUniqueViolation } from '../../lib/pg-errors.js';
+import {
+  INVALID_SORT_FIELD_DETAIL,
+  nonNegativeIntSchema,
+  repeatedStringSchema,
+} from '../../lib/query-schemas.js';
 import {
   roleBulkDeleteResponseSchema,
   roleBulkUpdateResponseSchema,
@@ -22,13 +29,11 @@ import {
 import { escapeLike } from '../../lib/text.js';
 
 export const ROLE_NOT_FOUND_DETAIL = 'No role exists with this id.';
-export const INVALID_SORT_FIELD_DETAIL = 'Unknown sort field.';
 export const INVALID_STATUS_DETAIL = 'Unknown role status.';
 export const DUPLICATE_TITLE_DETAIL = 'A role with this title already exists.';
 export const SYSTEM_ROLE_INACTIVE_DETAIL = 'A system role cannot be set inactive.';
 export const SYSTEM_ROLE_DELETE_DETAIL = 'A system role cannot be deleted.';
 export const ROLE_IN_USE_DETAIL = 'A role held by a user cannot be deleted.';
-export const MALFORMED_BODY_DETAIL = 'The request body is malformed.';
 export const INVALID_IDS_DETAIL = 'The ids field must be a non-empty array of strings.';
 export const BULK_TITLE_DETAIL = 'A title cannot be bulk updated.';
 export const BULK_NO_FIELDS_DETAIL = 'At least one of description or status is required.';
@@ -36,27 +41,6 @@ export const INVALID_DESCRIPTION_DETAIL = 'The description must be a string or n
 export const INVALID_BULK_STATUS_DETAIL = 'The status must be active or inactive.';
 
 const MAX_DESCRIPTION_LENGTH = 500;
-
-/**
- * Sentinel returned by the bulk body parser for anything unparseable.
- * Identity comparison is safe because only this parser produces it.
- */
-const MALFORMED_BODY = Object.freeze({ malformed: true });
-
-function malformedBody(): ProblemDetailError {
-  return new ProblemDetailError(400, ERROR_CODES.validationError, MALFORMED_BODY_DETAIL);
-}
-
-/** Require the hand-parsed bulk request body to be a JSON object. */
-function jsonObjectBody(body: unknown): Record<string, unknown> {
-  if (body === MALFORMED_BODY) {
-    throw malformedBody();
-  }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    throw malformedBody();
-  }
-  return body as Record<string, unknown>;
-}
 
 /** Return the deduplicated `ids` in first-seen order, or reject a malformed list. */
 function bulkIds(body: Record<string, unknown>): string[] {
@@ -100,11 +84,7 @@ function bulkDescription(body: Record<string, unknown>): BulkDescription {
     return { present: true, value: null, tooLong: false };
   }
   if (typeof value !== 'string') {
-    throw new ProblemDetailError(
-      400,
-      ERROR_CODES.validationError,
-      INVALID_DESCRIPTION_DETAIL,
-    );
+    throw new ProblemDetailError(400, ERROR_CODES.validationError, INVALID_DESCRIPTION_DETAIL);
   }
   const trimmed = value.trim();
   // Count code points to match Python's `len`, not UTF-16 code units.
@@ -132,12 +112,6 @@ function bulkStatus(body: Record<string, unknown>): BulkStatus {
 
 const roleIdParamsSchema = z.object({ id: z.string() });
 
-const nonNegativeIntSchema = z.preprocess(
-  // An empty number is a parse failure (422), not zero, matching the reference.
-  (value) => (typeof value === 'string' && value.trim() === '' ? Number.NaN : value),
-  z.coerce.number().int().min(0),
-);
-
 const trimmedTitleSchema = z.preprocess(
   (value) => (typeof value === 'string' ? value.trim() : value),
   z.string().min(1).max(100),
@@ -163,15 +137,6 @@ const updateRoleBodySchema = z.object({
   status: roleStatusSchema.optional(),
 });
 
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === '23505'
-  );
-}
-
 function isSystemRole(roleId: string): boolean {
   return (SYSTEM_ROLE_IDS as readonly string[]).includes(roleId);
 }
@@ -195,15 +160,6 @@ async function titleIsTaken(app: AppInstance, title: string, excludeId?: string)
   return row !== undefined;
 }
 
-/** Set the create-time audit pair on a Role. */
-function stampCreation(role: RoleRow, actorId: string): void {
-  const now = new Date();
-  role.createdAt = now;
-  role.updatedAt = now;
-  role.createdBy = actorId;
-  role.updatedBy = actorId;
-}
-
 function roleHeldByLiveUser(app: AppInstance, roleId: string): Promise<boolean> {
   return app.db.orm
     .select({ id: users.id })
@@ -217,11 +173,7 @@ function roleHeldByLiveUser(app: AppInstance, roleId: string): Promise<boolean> 
 const listRolesQuerySchema = z.object({
   title_like: z.string().optional(),
   description_like: z.string().optional(),
-  // Repeated query parameters arrive as a string (one) or an array (many).
-  status: z.preprocess(
-    (value) => (value === undefined ? undefined : Array.isArray(value) ? value : [value]),
-    z.array(z.string()).optional(),
-  ),
+  status: repeatedStringSchema.optional(),
   createdAt_gte: z.iso.datetime({ offset: true }).optional(),
   createdAt_lte: z.iso.datetime({ offset: true }).optional(),
   updatedAt_gte: z.iso.datetime({ offset: true }).optional(),
@@ -319,19 +271,7 @@ async function findLiveRole(app: AppInstance, id: string) {
  * unaffected.
  */
 const bulkRoutes: FastifyPluginAsyncZod = async (scope) => {
-  scope.removeContentTypeParser('application/json');
-  scope.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
-    const raw = typeof body === 'string' ? body : body.toString('utf8');
-    if (raw.length === 0) {
-      done(null, MALFORMED_BODY);
-      return;
-    }
-    try {
-      done(null, JSON.parse(raw) as unknown);
-    } catch {
-      done(null, MALFORMED_BODY);
-    }
-  });
+  addHandParsedJsonBodyParser(scope);
 
   scope.patch(
     '/bulk',
@@ -394,9 +334,7 @@ const bulkRoutes: FastifyPluginAsyncZod = async (scope) => {
           if (description.present) {
             changes.description = description.value;
           }
-          // Guarantee the audit pair advances even when the write lands in the
-          // same millisecond as the previous one (JS Date has ms resolution).
-          changes.updatedAt = new Date(Math.max(Date.now(), role.updatedAt.getTime() + 1));
+          changes.updatedAt = advanceAuditTime(role.updatedAt);
           changes.updatedBy = admin.id;
 
           await tx.update(roles).set(changes).where(eq(roles.id, role.id));
@@ -453,10 +391,7 @@ const bulkRoutes: FastifyPluginAsyncZod = async (scope) => {
           } else if (heldIds.has(role.id)) {
             failed.push({ id: roleId, reason: 'referenced' });
           } else {
-            await tx
-              .update(roles)
-              .set(markDeleted(admin.id))
-              .where(eq(roles.id, role.id));
+            await tx.update(roles).set(markDeleted(admin.id)).where(eq(roles.id, role.id));
             deleted += 1;
           }
         }
@@ -537,14 +472,10 @@ export const rolesModule: FastifyPluginAsyncZod = async (app) => {
         title: body.title,
         description: body.description ?? null,
         status: body.status,
-        createdAt: new Date(0),
-        updatedAt: new Date(0),
-        createdBy: null,
-        updatedBy: null,
+        ...stampCreation(admin.id),
         deletedBy: null,
         deletedAt: null,
       };
-      stampCreation(role, admin.id);
 
       try {
         const [created] = await app.db.orm.insert(roles).values(role).returning();
@@ -657,16 +588,7 @@ export const rolesModule: FastifyPluginAsyncZod = async (app) => {
         throw new ProblemDetailError(409, ERROR_CODES.conflict, ROLE_IN_USE_DETAIL);
       }
 
-      const now = new Date();
-      await app.db.orm
-        .update(roles)
-        .set({
-          deletedAt: now,
-          deletedBy: admin.id,
-          updatedAt: now,
-          updatedBy: admin.id,
-        })
-        .where(eq(roles.id, role.id));
+      await app.db.orm.update(roles).set(markDeleted(admin.id)).where(eq(roles.id, role.id));
       return reply.code(204).send();
     },
   );

@@ -77,6 +77,18 @@ describe('RFC 9457 error envelope', () => {
     expectProblem(response.json(), 422, 'validation_error');
   });
 
+  it('maps malformed JSON on a schema-validated route to 422 validation_error', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: '{not json',
+      headers: { 'content-type': 'application/json' },
+    });
+
+    expect(response.statusCode).toBe(422);
+    expectProblem(response.json(), 422, 'validation_error');
+  });
+
   it('keeps semantic failures at 400 invalid_request', async () => {
     const response = await app.inject({ method: 'GET', url: '/_test/semantic' });
 
