@@ -1,9 +1,7 @@
 [
-  "delete /api/v1/tasks/{id}",
   "get /api/v1/dashboard/summary",
   "get /api/v1/events",
   "get /api/v1/tasks/export",
   "patch /api/v1/tasks/bulk",
-  "patch /api/v1/tasks/{id}",
   "post /api/v1/tasks/import"
 ]
