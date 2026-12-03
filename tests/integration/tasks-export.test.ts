@@ -638,7 +638,8 @@ describe('GET /api/v1/tasks/export', () => {
   });
 
   // The apply half of the reference round-trip test lives with the import endpoint
-  // (ticket #17); export is read-only and has no events bus yet (ticket #19).
+  // (ticket #17); export is read-only and the event bus lands with live updates
+  // (ticket #15).
   it.todo('re-imports an unchanged export as updates (needs POST /tasks/import)');
   it.todo('publishes no events (needs the in-process event bus)');
 });
