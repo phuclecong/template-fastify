@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 
 import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -7,13 +8,18 @@ import type { DbClient } from '../../db/client.js';
 import { tasks, users } from '../../db/schema/index.js';
 import { stampCreation } from '../../lib/audit.js';
 import { authenticatedUser } from '../../lib/auth-guards.js';
+import { csvRecord, TASK_EXPORT_COLUMNS } from '../../lib/csv.js';
 import { ERROR_CODES, ProblemDetailError } from '../../lib/errors.js';
 import { serializeTask, taskResponseSchema } from '../../lib/task-serializer.js';
+import { toIsoInstant } from '../../lib/time.js';
 import {
   ASSIGNEE_NOT_FOUND_DETAIL,
   buildTaskMatchQuery,
+  findAllTaskMatches,
   findTaskPage,
+  taskListFilterQuerySchema,
   taskListQuerySchema,
+  type TaskExportRow,
 } from './query.js';
 import { createTaskBodySchema, taskIdParamsSchema } from './schemas.js';
 
@@ -33,10 +39,27 @@ async function requireLiveAssignee(db: DbClient, assigneeId: string): Promise<vo
   }
 }
 
+/** Yield the header then one CRLF-terminated record per Task. */
+function* exportCsv(rows: readonly TaskExportRow[]): Generator<Buffer> {
+  yield csvRecord(TASK_EXPORT_COLUMNS);
+  for (const row of rows) {
+    yield csvRecord([
+      row.id,
+      row.title,
+      row.description ?? '',
+      row.status,
+      row.priority ?? '',
+      row.assigneeEmail ?? '',
+      row.dueDate === null ? '' : toIsoInstant(row.dueDate),
+    ]);
+  }
+}
+
 /**
- * Tasks module (phase 1): create and single-task read.
+ * Tasks module.
  *
- * List/filter/sort, update/delete, bulk, import, and export are later tickets.
+ * List/filter/sort and CSV export are here; update/delete, bulk, and import are
+ * later tickets.
  */
 export const tasksModule: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -61,6 +84,29 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
 
       reply.header('x-total-count', String(match.total));
       return rows.map(serializeTask);
+    },
+  );
+
+  app.get(
+    '/export',
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Export the filtered task view as CSV',
+        querystring: taskListFilterQuerySchema,
+      },
+      config: { operationId: 'exportTasks' },
+      preHandler: app.requireAuth,
+    },
+    async (request, reply) => {
+      // Validate filters/sort before touching the response so a bad query is a
+      // normal problem-detail response, not a truncated download.
+      const match = await buildTaskMatchQuery(app, request.query);
+      const rows = await findAllTaskMatches(app, match);
+
+      reply.header('content-type', 'text/csv; charset=utf-8');
+      reply.header('content-disposition', 'attachment; filename="tasks.csv"');
+      return reply.send(Readable.from(exportCsv(rows)));
     },
   );
 
