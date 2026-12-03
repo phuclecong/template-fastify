@@ -89,6 +89,18 @@ function frameText(result: IteratorResult<Buffer, void>): string {
   return result.value.toString('utf8');
 }
 
+/** Ensure the app is listening on a loopback port and return that port. */
+async function listenPort(app: AppInstance): Promise<number> {
+  if (!app.server.listening) {
+    await app.listen({ host: '127.0.0.1', port: 0 });
+  }
+  const address = app.server.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('Expected the test server to listen on an IP address');
+  }
+  return (address as AddressInfo).port;
+}
+
 describe('GET /api/v1/events', () => {
   const getApp = useTestApp({ seedRoles: true });
   const subscriptions: Array<{ channel: string; queue: LiveEventQueue }> = [];
@@ -390,6 +402,50 @@ describe('GET /api/v1/events', () => {
     } finally {
       controller.abort();
       await reader.cancel().catch(() => undefined);
+    }
+  });
+
+  it('adds CORS headers to the hijacked stream for an allowed origin', async () => {
+    const app = getApp().app;
+    const { token } = await registerUser(app, { email: 'sse-cors@example.com' });
+    const port = await listenPort(app);
+    const controller = new AbortController();
+
+    const response = await fetch(
+      `http://127.0.0.1:${String(port)}${EVENTS_URL}?channel=${CHANNEL}&access_token=${encodeURIComponent(token)}`,
+      { headers: { origin: 'http://localhost:5173' }, signal: controller.signal },
+    );
+
+    try {
+      expect(response.status).toBe(200);
+      // `reply.hijack()` bypasses @fastify/cors, so the stream route writes
+      // these itself; EventSource from the Host is cross-origin.
+      expect(response.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
+      expect(response.headers.get('access-control-allow-credentials')).toBe('true');
+      expect(response.headers.get('vary')).toContain('Origin');
+    } finally {
+      controller.abort();
+      await response.body?.cancel().catch(() => undefined);
+    }
+  });
+
+  it('does not echo an unconfigured origin on the stream', async () => {
+    const app = getApp().app;
+    const { token } = await registerUser(app, { email: 'sse-cors-evil@example.com' });
+    const port = await listenPort(app);
+    const controller = new AbortController();
+
+    const response = await fetch(
+      `http://127.0.0.1:${String(port)}${EVENTS_URL}?channel=${CHANNEL}&access_token=${encodeURIComponent(token)}`,
+      { headers: { origin: 'http://evil.example.com' }, signal: controller.signal },
+    );
+
+    try {
+      expect(response.status).toBe(200);
+      expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    } finally {
+      controller.abort();
+      await response.body?.cancel().catch(() => undefined);
     }
   });
 });
