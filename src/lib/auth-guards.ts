@@ -3,6 +3,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 
 import type { AppInstance } from '../app.js';
+import type { DbClient } from '../db/client.js';
 import { ADMIN_ROLE_ID, userRoles, users } from '../db/schema/index.js';
 import { hasCurrentPasswordVersion, type AccessTokenClaims } from './auth-tokens.js';
 import { ERROR_CODES, ProblemDetailError } from './errors.js';
@@ -10,6 +11,24 @@ import type { UserRow } from './user-serializer.js';
 
 export const INVALID_ACCESS_TOKEN_DETAIL = 'Invalid or expired access token.';
 export const FORBIDDEN_DETAIL = 'You do not have permission to perform this action.';
+
+/** A Drizzle client or transaction that can run reads. */
+type ReadableDb = Pick<DbClient['orm'], 'select'>;
+
+/**
+ * Return true when `userId` holds the Administrator System Role.
+ *
+ * Shared by the Administrator guard and the Task ownership rules so the
+ * role-membership query has one definition.
+ */
+export async function isAdministrator(db: ReadableDb, userId: string): Promise<boolean> {
+  const [link] = await db
+    .select({ userId: userRoles.userId })
+    .from(userRoles)
+    .where(and(eq(userRoles.userId, userId), eq(userRoles.roleId, ADMIN_ROLE_ID)))
+    .limit(1);
+  return link !== undefined;
+}
 
 function invalidAccessToken(): ProblemDetailError {
   return new ProblemDetailError(401, ERROR_CODES.unauthorized, INVALID_ACCESS_TOKEN_DETAIL);
@@ -126,15 +145,7 @@ export const authGuardsPlugin: FastifyPluginAsync = fp(
       request.authUser = authenticated.user;
       request.authPayload = authenticated.payload;
 
-      const [link] = await app.db.orm
-        .select({ userId: userRoles.userId })
-        .from(userRoles)
-        .where(
-          and(eq(userRoles.userId, authenticated.user.id), eq(userRoles.roleId, ADMIN_ROLE_ID)),
-        )
-        .limit(1);
-
-      if (link === undefined) {
+      if (!(await isAdministrator(app.db.orm, authenticated.user.id))) {
         throw new ProblemDetailError(403, ERROR_CODES.forbidden, FORBIDDEN_DETAIL);
       }
     });

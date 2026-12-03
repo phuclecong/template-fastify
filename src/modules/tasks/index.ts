@@ -6,9 +6,9 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 
 import type { AppInstance } from '../../app.js';
 import type { DbClient } from '../../db/client.js';
-import { ADMIN_ROLE_ID, tasks, userRoles, users } from '../../db/schema/index.js';
-import { markDeleted, stampCreation, touch } from '../../lib/audit.js';
-import { authenticatedUser, FORBIDDEN_DETAIL } from '../../lib/auth-guards.js';
+import { tasks, users } from '../../db/schema/index.js';
+import { advanceAuditTime, markDeleted, stampCreation, touch } from '../../lib/audit.js';
+import { authenticatedUser, FORBIDDEN_DETAIL, isAdministrator } from '../../lib/auth-guards.js';
 import { csvRecord, TASK_EXPORT_COLUMNS } from '../../lib/csv.js';
 import { ERROR_CODES, ProblemDetailError } from '../../lib/errors.js';
 import {
@@ -23,8 +23,8 @@ import { importTasksModule } from './import.js';
 import {
   ASSIGNEE_NOT_FOUND_DETAIL,
   buildTaskMatchQuery,
-  findAllTaskMatches,
   findTaskPage,
+  streamTaskExport,
   taskListFilterQuerySchema,
   taskListQuerySchema,
   type TaskExportRow,
@@ -55,9 +55,9 @@ async function requireLiveAssignee(db: DbClient, assigneeId: string): Promise<vo
 }
 
 /** Yield the header then one CRLF-terminated record per Task. */
-function* exportCsv(rows: readonly TaskExportRow[]): Generator<Buffer> {
+async function* exportCsv(rows: AsyncIterable<TaskExportRow>): AsyncGenerator<Buffer> {
   yield csvRecord(TASK_EXPORT_COLUMNS);
-  for (const row of rows) {
+  for await (const row of rows) {
     yield csvRecord([
       row.id,
       row.title,
@@ -84,22 +84,13 @@ async function findLiveTask(app: AppInstance, id: string): Promise<TaskRow | und
   return task;
 }
 
-async function isAdministrator(app: AppInstance, userId: string): Promise<boolean> {
-  const [link] = await app.db.orm
-    .select({ userId: userRoles.userId })
-    .from(userRoles)
-    .where(and(eq(userRoles.userId, userId), eq(userRoles.roleId, ADMIN_ROLE_ID)))
-    .limit(1);
-  return link !== undefined;
-}
-
 /** Return true if `callerId` is the Task's Assignee or an Administrator. */
 async function isAssigneeOrAdmin(
   app: AppInstance,
   task: TaskRow,
   callerId: string,
 ): Promise<boolean> {
-  return task.assigneeId === callerId || (await isAdministrator(app, callerId));
+  return task.assigneeId === callerId || (await isAdministrator(app.db.orm, callerId));
 }
 
 /**
@@ -215,11 +206,10 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
       // Validate filters/sort before touching the response so a bad query is a
       // normal problem-detail response, not a truncated download.
       const match = await buildTaskMatchQuery(app, request.query);
-      const rows = await findAllTaskMatches(app, match);
 
       reply.header('content-type', 'text/csv; charset=utf-8');
       reply.header('content-disposition', 'attachment; filename="tasks.csv"');
-      return reply.send(Readable.from(exportCsv(rows)));
+      return reply.send(Readable.from(exportCsv(streamTaskExport(app, match))));
     },
   );
 
@@ -361,7 +351,7 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
 
           // Guarantee the audit pair advances even when the write lands in the
           // same millisecond as the previous one (JS Date has ms resolution).
-          const now = new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1));
+          const now = advanceAuditTime(task.updatedAt);
           Object.assign(changes, touch(caller.id, now));
 
           await tx.update(tasks).set(changes).where(eq(tasks.id, task.id));
@@ -456,7 +446,7 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
         return serializeTask(task);
       }
 
-      const now = new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1));
+      const now = advanceAuditTime(task.updatedAt);
       Object.assign(changes, touch(caller.id, now));
 
       const [updated] = await app.db.orm
@@ -494,7 +484,7 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
 
       await ensureAssigneeOrAdmin(app, task, caller.id);
 
-      const now = new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1));
+      const now = advanceAuditTime(task.updatedAt);
       await app.db.orm.update(tasks).set(markDeleted(caller.id, now)).where(eq(tasks.id, task.id));
 
       publishTaskEvent('deleted', [task.id]);

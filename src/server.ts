@@ -12,6 +12,30 @@ async function main(): Promise<void> {
   const { buildApp } = await import('./app.js');
   const app = await buildApp({ config });
 
+  // Migrate and seed before accepting traffic. `buildApp()` deliberately does
+  // not do this, so tests and other embedders keep control of their schema.
+  if (config.startupMigrationsEnabled) {
+    try {
+      // Imported after tracing starts so pg is auto-instrumented on load.
+      const { runStartupTasks } = await import('./db/startup.js');
+      const seed = await runStartupTasks(app.db, config, (message, fields) => {
+        app.log.info(fields ?? {}, message);
+      });
+      app.log.info(seed, 'startup migrations and seed complete');
+    } catch (error) {
+      app.log.error({ err: error }, 'startup migrations and seed failed');
+      try {
+        await app.close();
+      } catch (closeError) {
+        app.log.error({ err: closeError }, 'failed to close the app after startup failure');
+      }
+      await tracing?.shutdown();
+      throw error;
+    }
+  } else {
+    app.log.info('startup migrations and seed disabled');
+  }
+
   const shutdown = (signal: NodeJS.Signals): void => {
     app.log.info({ signal }, 'shutting down');
     void (async () => {

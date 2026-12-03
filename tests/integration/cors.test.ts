@@ -19,6 +19,7 @@ describe('CORS from configuration', () => {
     expect(response.statusCode).toBe(204);
     expect(response.headers['access-control-allow-origin']).toBe('http://localhost:5174');
     expect(response.headers['access-control-allow-methods']).toContain('POST');
+    expect(response.headers['access-control-allow-methods']).not.toContain('QUERY');
     expect(response.headers['access-control-allow-headers']).toMatch(/content-type/i);
   });
 

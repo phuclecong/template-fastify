@@ -19,29 +19,33 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN pnpm build
 
+# --- Production-only artifact -------------------------------------------------
+# `pnpm deploy` produces a self-contained production tree (prod dependencies
+# only, resolved from the lockfile). This is a single-package workspace that
+# does not use `inject-workspace-packages`, so pnpm 11 requires `--legacy` for
+# the deploy implementation; there are no workspace-injected dependencies to
+# preserve.
+FROM build AS production
+RUN pnpm --filter template-fastify deploy --legacy --prod /prod
+
 # --- Runtime -----------------------------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime
-ARG PNPM_VERSION
 ENV NODE_ENV=production
-ENV PNPM_HOME=/pnpm
-ENV PATH=$PNPM_HOME:$PATH
 
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends tini ca-certificates \
-  && rm -rf /var/lib/apt/lists/* \
-  && npm install --global pnpm@${PNPM_VERSION}
+  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --prod --frozen-lockfile \
-  && npm uninstall --global pnpm \
-  && rm -rf /root/.npm
-
-COPY --from=build /app/dist ./dist
+# package.json carries `"type": "module"`; the deployed node_modules is already
+# the production-only tree.
+COPY --from=production /prod/package.json ./
+COPY --from=production /prod/node_modules ./node_modules
+COPY --from=production /prod/dist ./dist
 # `tsc` does not copy the Drizzle SQL/meta files; the migration runner resolves
-# them next to its compiled module so one-off migrate/baseline jobs work in the
-# production image.
-COPY --from=build /app/src/db/migrations ./dist/db/migrations
+# them next to its compiled module so the startup migration and the one-off
+# migrate/baseline jobs work in the production image.
+COPY --from=production /prod/src/db/migrations ./dist/db/migrations
 
 # The node image ships an unprivileged `node` user (uid 1000).
 USER node

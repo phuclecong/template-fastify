@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { describe, expect, it } from 'vitest';
+import Cursor from 'pg-cursor';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AppInstance } from '../../src/app.js';
 import type { DbClient } from '../../src/db/client.js';
@@ -513,6 +514,40 @@ describe('GET /api/v1/tasks/export', () => {
     expect(titles.at(-1)).toBe('Task 249');
     expect(response.body.endsWith('\r\n')).toBe(true);
     expect(response.body.split('\r\n')).toHaveLength(252);
+  });
+
+  it('consumes rows in cursor batches instead of materializing the full view', async () => {
+    const { app, db } = getApp();
+    const { token } = await registerUser(app);
+    const now = new Date();
+    await db.orm.insert(tasks).values(
+      Array.from({ length: 250 }, (_, index) => ({
+        id: randomUUID(),
+        title: `Batch ${String(index).padStart(3, '0')}`,
+        status: 'todo' as const,
+        previousStatus: null,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    );
+
+    // The export reads through pg-cursor, so a 250-row view takes several
+    // round trips (batches of 100) rather than one array of every row.
+    const readSpy = vi.spyOn(Cursor.prototype, 'read');
+    try {
+      const response = await api(app).get(`${EXPORT_URL}?_sort=title`, {
+        headers: auth(token),
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(csvTitles(response.body)).toHaveLength(250);
+      expect(readSpy.mock.calls.length).toBeGreaterThanOrEqual(3);
+      for (const [batchSize] of readSpy.mock.calls) {
+        expect(batchSize).toBeLessThanOrEqual(100);
+      }
+    } finally {
+      readSpy.mockRestore();
+    }
   });
 
   it('conforms to the contract response media type and headers', async () => {

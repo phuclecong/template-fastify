@@ -205,9 +205,7 @@ describe('GET /api/v1/users', () => {
 
     expect(byRole.headers['x-total-count']).toBe('1');
     expect(byRole.json().map((user: { id: string }) => user.id)).toEqual([multiId]);
-    expect(
-      byRole.json()[0].roles.map((role: { id: string }) => role.id),
-    ).toContain(auditorId);
+    expect(byRole.json()[0].roles.map((role: { id: string }) => role.id)).toContain(auditorId);
     expect(combined.headers['x-total-count']).toBe('1');
     expect(combined.json().map((user: { id: string }) => user.id)).toEqual([multiId]);
     expect(excluded.headers['x-total-count']).toBe('0');
@@ -243,10 +241,9 @@ describe('GET /api/v1/users', () => {
       'zebra',
     ]);
     const statuses = Object.fromEntries(
-      response.json()[0].roles.map((role: { id: string; status: string }) => [
-        role.id,
-        role.status,
-      ]),
+      response
+        .json()[0]
+        .roles.map((role: { id: string; status: string }) => [role.id, role.status]),
     );
     expect(statuses[retired]).toBe('inactive');
   });

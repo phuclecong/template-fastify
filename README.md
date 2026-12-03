@@ -10,8 +10,10 @@ header, and SSE frame is preserved under `/api/v1`.
 - **API base:** `/api/v1` by default (`API_PREFIX`).
 - **Generated developer docs:** `/docs` and `/docs/json` (generated from route
   schemas; the checked-in contract remains authoritative).
-- **Operational endpoints:** `GET /ready` and `GET /metrics` are outside the
-  contract and are not publicly exposed.
+- **Operational endpoints:** `GET /api/v1/health` (liveness) and
+  `GET /api/v1/ready` (database readiness) are outside the contract, as is the
+  top-level `GET /metrics`. Keep readiness and metrics internal; `/health` is
+  safe to expose to a load balancer.
 
 ## Features
 
@@ -51,18 +53,17 @@ cp .env.example .env # adjust DATABASE_URL and secrets
 docker compose up -d db # local PostgreSQL on :5432
 ```
 
-Apply the schema and seed the two System Roles plus the first Administrator:
-
-```bash
-pnpm db:migrate
-pnpm db:seed # set ADMIN_EMAIL and ADMIN_PASSWORD to create the first Administrator
-```
-
 Run the development server with watch mode:
 
 ```bash
 pnpm dev
 ```
+
+Before listening, the entrypoint applies pending migrations and the idempotent
+seed (the two System Roles and, when `ADMIN_EMAIL`/`ADMIN_PASSWORD` are set, the
+first Administrator) under a PostgreSQL advisory lock. A fresh database is
+therefore ready after the first start. To run those jobs manually instead, use
+`pnpm db:migrate` and `pnpm db:seed`, or set `STARTUP_MIGRATIONS_ENABLED=false`.
 
 The server listens on `http://0.0.0.0:8000` and serves the API at
 `http://localhost:8000/api/v1`. Check liveness at
@@ -76,8 +77,9 @@ pnpm build
 pnpm start # node dist/server.js
 ```
 
-The server does not migrate or seed on startup. Run `pnpm db:migrate` and
-`pnpm db:seed` before starting a new environment or deploying a new image.
+The compiled server also migrates and seeds on startup (under the advisory
+lock) before it accepts traffic. Set `STARTUP_MIGRATIONS_ENABLED=false` when an
+orchestrator runs those jobs out of band.
 
 ## Scripts
 
@@ -152,6 +154,7 @@ The most important variables:
 | `AUTH_RATE_LIMIT_MAX_ATTEMPTS`                             | `5`                                | Per-IP, per-endpoint attempts on auth routes                                                |
 | `AUTH_RATE_LIMIT_WINDOW_SECONDS`                           | `60`                               | Sliding window for the auth rate limiter                                                    |
 | `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`              | `Admin` / unset                    | Seed the first Administrator; set email and password together                               |
+| `STARTUP_MIGRATIONS_ENABLED`                               | `true`                             | Migrate and seed under an advisory lock before the entrypoint listens                       |
 | `DOCS_ENABLED`                                             | `true`                             | Serve `/docs` and `/docs/json`                                                              |
 | `METRICS_ENABLED`                                          | `false`                            | Serve the internal `/metrics` endpoint                                                      |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`                              | unset                              | OTLP/HTTP trace export endpoint; unset disables tracing                                     |
@@ -191,27 +194,26 @@ Build and run the production image:
 docker build -t template-fastify .
 ```
 
-Apply migrations and seed once against the target database, then start the
-service:
+Start the service; the entrypoint migrates and seeds under the advisory lock
+before it listens:
 
 ```bash
-docker run --rm --env-file .env template-fastify node dist/db/migrate.js
-docker run --rm --env-file .env template-fastify node dist/db/seed.js
-docker run --rm -p 8000:8000 --env-file .env template-fastify
+docker run -p 8000:8000 --env-file .env template-fastify
 ```
 
-For local development, start PostgreSQL first, then apply migrations and seed,
-then start the app:
+For local development, Docker Compose starts PostgreSQL, waits for it to be
+healthy, and the app initializes itself:
 
 ```bash
-docker compose up -d db
-docker compose run --rm app node dist/db/migrate.js
-docker compose run --rm app node dist/db/seed.js
-docker compose up -d --build app
+docker compose up -d --build
 ```
 
-The image runs as the unprivileged `node` user, uses `tini` as PID 1, and
-healthchecks `GET /api/v1/health`.
+To run the jobs explicitly instead, set `STARTUP_MIGRATIONS_ENABLED=false` and
+use `node dist/db/migrate.js` / `node dist/db/seed.js` as one-off commands.
+
+The image is built with `pnpm deploy` (production dependencies only), runs as
+the unprivileged `node` user, uses `tini` as PID 1, and healthchecks
+`GET /api/v1/health`.
 
 Deployment guidance — reverse-proxy SSE settings, migrations, rollback, and the
 single-replica constraints — is in [docs/deploy/docker.md](docs/deploy/docker.md).
@@ -221,13 +223,16 @@ single-replica constraints — is in [docs/deploy/docker.md](docs/deploy/docker.
 The service emits structured pino logs (with `Authorization`, cookies,
 `access_token`, passwords, and reset tokens redacted), Prometheus metrics at
 `/metrics` when `METRICS_ENABLED=true`, and OpenTelemetry traces over OTLP when
-`OTEL_EXPORTER_OTLP_ENDPOINT` is set. `GET /ready` checks database connectivity.
-Both are operational endpoints outside the frozen contract.
+`OTEL_EXPORTER_OTLP_ENDPOINT` is set. `GET /api/v1/ready` checks database
+connectivity. The readiness and metrics endpoints are operational and outside
+the frozen contract.
 
-A Compose profile adds an OTel Collector, Prometheus, Tempo, and Grafana:
+A Compose profile adds an OTel Collector, Prometheus, Tempo, and Grafana.
+Prometheus needs the internal metrics endpoint, so enable it explicitly (the
+default is off):
 
 ```bash
-docker compose --profile observability up --build
+METRICS_ENABLED=true docker compose --profile observability up --build
 # Grafana:    http://localhost:3000
 # Prometheus: http://localhost:9090
 # Tempo:      http://localhost:3200
@@ -248,4 +253,5 @@ developer convenience and is deliberately not diffed against it.
 - [ADR-0013: Direct API BFF for the micro-frontend](docs/adr/0013-direct-api-bff-for-micro-frontend.md)
 - [ADR-0014: Observability baseline](docs/adr/0014-observability-baseline.md)
 - [Deployment: Docker](docs/deploy/docker.md)
+- [Rollback and cutover runbook](docs/deploy/rollback.md)
 - [Domain glossary](GLOSSARY.md)

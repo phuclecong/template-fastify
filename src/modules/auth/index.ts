@@ -21,8 +21,10 @@ import {
 import { sessionIdFromRequest } from '../../lib/auth-guards.js';
 import { ERROR_CODES, ProblemDetailError } from '../../lib/errors.js';
 import { InvalidGoogleTokenError } from '../../lib/google-verifier.js';
+import { addHandParsedJsonBodyParser, jsonObjectBody } from '../../lib/json-body.js';
 import { buildPasswordResetLink } from '../../lib/mailer.js';
 import { hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from '../../lib/password.js';
+import { isUniqueViolation } from '../../lib/pg-errors.js';
 import { normalizeEmail } from '../../lib/text.js';
 import { serializeUser, type UserRow } from '../../lib/user-serializer.js';
 import {
@@ -54,15 +56,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 function addDays(date: Date, days: number): Date {
   return new Date(date.getTime() + days * DAY_MS);
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === '23505'
-  );
 }
 
 interface IssuedTokens {
@@ -125,30 +118,6 @@ async function findLiveUserByGoogleSub(
 }
 
 /**
- * Sentinel returned by the Google body parser for anything that is not
- * parseable JSON. Identity comparison is safe because only this parser
- * produces it.
- */
-const MALFORMED_GOOGLE_BODY = Object.freeze({ malformed: true });
-
-function malformedGoogleBody(): ProblemDetailError {
-  return new ProblemDetailError(400, ERROR_CODES.invalidRequest, MALFORMED_GOOGLE_BODY_DETAIL);
-}
-
-/** Require the hand-parsed Google body to be a JSON object. */
-function googleJsonObject(body: unknown): Record<string, unknown> {
-  if (
-    body === MALFORMED_GOOGLE_BODY ||
-    typeof body !== 'object' ||
-    body === null ||
-    Array.isArray(body)
-  ) {
-    throw malformedGoogleBody();
-  }
-  return body as Record<string, unknown>;
-}
-
-/**
  * Google sign-in route scope.
  *
  * `POST /auth/google` is hand-parsed (ADR-0012), so the default JSON parser is
@@ -158,19 +127,7 @@ function googleJsonObject(body: unknown): Record<string, unknown> {
  * 422 for this endpoint.
  */
 const googleRoutes: FastifyPluginAsyncZod = async (scope) => {
-  scope.removeContentTypeParser('application/json');
-  scope.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
-    const raw = typeof body === 'string' ? body : body.toString('utf8');
-    if (raw.length === 0) {
-      done(null, MALFORMED_GOOGLE_BODY);
-      return;
-    }
-    try {
-      done(null, JSON.parse(raw) as unknown);
-    } catch {
-      done(null, MALFORMED_GOOGLE_BODY);
-    }
-  });
+  addHandParsedJsonBodyParser(scope);
 
   scope.post(
     '/google',
@@ -184,7 +141,10 @@ const googleRoutes: FastifyPluginAsyncZod = async (scope) => {
       preHandler: scope.authRateLimit,
     },
     async (request) => {
-      const body = googleJsonObject(request.body);
+      const body = jsonObjectBody(request.body, {
+        code: ERROR_CODES.invalidRequest,
+        detail: MALFORMED_GOOGLE_BODY_DETAIL,
+      });
       const idToken = body.idToken;
       if (typeof idToken !== 'string' || idToken.trim().length === 0) {
         throw new ProblemDetailError(
@@ -313,6 +273,9 @@ export const authModule: FastifyPluginAsyncZod = async (app) => {
       const email = normalizeEmail(request.body.email);
 
       if ((await findLiveUserByEmail(app, email)) !== undefined) {
+        // Registration collisions stay 409 `conflict` for parity with the
+        // reference. `email_taken` is reserved for Google sign-in refusing to
+        // attach an identity to an existing password-owned email.
         throw new ProblemDetailError(409, ERROR_CODES.conflict, DUPLICATE_EMAIL_DETAIL);
       }
 

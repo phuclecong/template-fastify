@@ -5,8 +5,9 @@
 The service ships structured JSON logs through pino (request IDs, secret
 redaction), Prometheus metrics through `prom-client`, and OpenTelemetry traces
 exported over OTLP, with auto-instrumentation for Fastify, `pg`, and undici.
-`/health` stays in the contract; `/ready` and `/metrics` are operational
-endpoints outside it and are not publicly exposed. A Compose `observability`
+`GET /api/v1/health` and `GET /api/v1/ready` are operational endpoints outside the frozen contract,
+as is the top-level `/metrics`; readiness and metrics are not publicly exposed.
+A Compose `observability`
 profile provides an OTel Collector, Prometheus, and Grafana/Tempo; the service
 runs without the profile. Phase 1 ships no vendor SDK and no endpoint that
 ingests frontend telemetry.
@@ -29,7 +30,7 @@ ingests frontend telemetry.
   labels.
 - Trace sampling is configurable (full in development, sampled in production);
   the exporter is disabled when no OTLP endpoint is configured.
-- `/metrics` and `/ready` are reachable only on the internal network and are not
-  listed in `docs/openapi.yaml`.
+- `/metrics` and `GET /api/v1/ready` are reachable only on the internal network
+  and are not listed in `docs/openapi.yaml`.
 - SSE connections, rate-limit rejections, and database pool saturation get
   metrics so the single-replica phase's limits are visible.

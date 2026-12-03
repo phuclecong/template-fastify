@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { DbClient } from '../db/client.js';
 import { roles, userRoles, type users } from '../db/schema/index.js';
+import { toIsoInstant } from './time.js';
 
 /** A User row as stored; serialization never exposes the password hash. */
 export type UserRow = typeof users.$inferSelect;
@@ -82,8 +83,8 @@ export async function serializeUser(db: DbClient, user: UserRow): Promise<Serial
     email: user.email,
     roles: summaries,
     hasPassword: user.hashedPassword !== null,
-    createdAt: user.createdAt.toISOString(),
-    updatedAt: user.updatedAt.toISOString(),
+    createdAt: toIsoInstant(user.createdAt),
+    updatedAt: toIsoInstant(user.updatedAt),
     createdBy: user.createdBy,
     updatedBy: user.updatedBy,
   };

@@ -82,10 +82,9 @@ describe('users directory contract conformance', () => {
     const app = getApp().app;
     const token = await adminToken(app, getApp().db);
 
-    const response = await api(app).delete(
-      `${USERS_URL}/00000000-0000-0000-0000-000000000000`,
-      { headers: auth(token) },
-    );
+    const response = await api(app).delete(`${USERS_URL}/00000000-0000-0000-0000-000000000000`, {
+      headers: auth(token),
+    });
 
     expect(response.statusCode).toBe(404);
     await assertContractResponse('deleteUser', 404, response.json());

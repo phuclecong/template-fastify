@@ -8,23 +8,23 @@ every phase.
 
 ## Settled decisions
 
-| Area | Decision |
-| --- | --- |
-| Deliverable | In-place TypeScript Fastify 5 service; Python deleted after parity. |
-| Topology | One deployable, modular monolith (`auth`, `users`, `roles`, `tasks`, `dashboard`, `events`). |
-| Runtime | TypeScript strict, ESM, Node 24 LTS, pnpm, single package. |
-| Database | PostgreSQL everywhere: Docker Compose for dev, dedicated database for tests. |
-| ORM / migrations | Drizzle ORM + `drizzle-kit`; introspected baseline; no Alembic history port. |
-| Data | Preserve the existing Supabase data in place; schema is an exact mirror. |
-| Contract | `docs/openapi.yaml` frozen; additive changes only; contract-first conformance. |
-| Validation | Zod v4 route schemas; `drizzle-zod` only for internal persistence-shaped inputs. |
-| Auth | JWT access + stateful rotating refresh sessions; Argon2id; bearer tokens, no cookies. |
-| BFF | The API is the BFF; Host and Remotes call it directly; no new endpoints. |
-| Docs | Dynamic `@fastify/swagger` from Zod at `/docs`; contract is the CI authority. |
-| Deployment | Docker on a long-running host; single replica for phase 1. |
-| Observability | pino + Prometheus + OpenTelemetry; internal `/metrics` and `/ready`. |
-| Cutover | Big-bang after parity, with a database clone and a rollback image tag. |
-| Tooling | ESLint 9 + Prettier, Vitest, `pg` + `drizzle-orm/node-postgres`, port 8000. |
+| Area             | Decision                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| Deliverable      | In-place TypeScript Fastify 5 service; Python deleted after parity.                          |
+| Topology         | One deployable, modular monolith (`auth`, `users`, `roles`, `tasks`, `dashboard`, `events`). |
+| Runtime          | TypeScript strict, ESM, Node 24 LTS, pnpm, single package.                                   |
+| Database         | PostgreSQL everywhere: Docker Compose for dev, dedicated database for tests.                 |
+| ORM / migrations | Drizzle ORM + `drizzle-kit`; introspected baseline; no Alembic history port.                 |
+| Data             | Preserve the existing Supabase data in place; schema is an exact mirror.                     |
+| Contract         | `docs/openapi.yaml` frozen; additive changes only; contract-first conformance.               |
+| Validation       | Zod v4 route schemas; `drizzle-zod` only for internal persistence-shaped inputs.             |
+| Auth             | JWT access + stateful rotating refresh sessions; Argon2id; bearer tokens, no cookies.        |
+| BFF              | The API is the BFF; Host and Remotes call it directly; no new endpoints.                     |
+| Docs             | Dynamic `@fastify/swagger` from Zod at `/docs`; contract is the CI authority.                |
+| Deployment       | Docker on a long-running host; single replica for phase 1.                                   |
+| Observability    | pino + Prometheus + OpenTelemetry; internal `/metrics` and `GET /api/v1/ready`.              |
+| Cutover          | Big-bang after parity, with a database clone and a rollback image tag.                       |
+| Tooling          | ESLint 9 + Prettier, Vitest, `pg` + `drizzle-orm/node-postgres`, port 8000.                  |
 
 ## Target layout
 
@@ -69,13 +69,16 @@ phase 6.
   (`app` + `db`, optional `observability` profile), and `.env.example`.
 - `buildApp()` factory, Zod config, pino, request ids, CORS, JWT plugin, global
   error handler mapping Zod issues to the RFC 9457 envelope (`422
-  validation_error`), and body size limits.
+validation_error`), and body size limits.
 - Drizzle client, introspected schema, `db:baseline`, `db:migrate`, `db:seed`
-  scripts, advisory-locked entrypoint.
+  scripts, and an entrypoint that acquires a fixed PostgreSQL advisory lock,
+  runs migrations and the idempotent seed before `listen()`, then releases the
+  lock. `STARTUP_MIGRATIONS_ENABLED` (default `true`) opts out; `buildApp()`
+  never runs the startup routine.
 - Contract harness: parse `docs/openapi.yaml`, `openapi-typescript` types,
   operation-coverage test with allowlist, `openapi-response-validator` helper.
-- `GET /api/v1/health` and `/ready`. Like the current app, `/health` is a
-  framework-only route and is absent from the contract.
+- `GET /api/v1/health` and `GET /api/v1/ready`. Both are operational routes
+  outside the frozen contract; `/health` is liveness only.
 - **Gate**: infrastructure tests pass; the coverage allowlist lists all 30
   contract operations; a seeded admin can be created and read directly from the
   DB.
@@ -135,7 +138,7 @@ phase 6.
 
 - pino redaction (Authorization/Cookie, `access_token`, passwords, reset
   tokens); Prometheus metrics (HTTP, DB pool, SSE, rate limits); OTel tracing
-  with OTLP export; `/ready`.
+  with OTLP export; `GET /api/v1/ready`.
 - Auth rate limiting parity on login/register/refresh/reset; `@fastify/helmet`
   and compression disabled for SSE.
 - Generated Swagger UI at `/docs` (env-gated in production); `/docs/json`.
@@ -153,13 +156,19 @@ phase 6.
   exercise the Playwright smoke/e2e paths, including live Dashboard updates.
 - Compare a golden request set (status, headers, body) between the FastAPI and
   Fastify implementations for critical endpoints.
-- Back up production, deploy the Fastify image, keep the last FastAPI image tag
-  for rollback, verify `/health`, `/ready`, `/docs`, and the frontend.
+- Back up production, deploy the Fastify image, keep the previous Fastify image
+  tag and digest for rollback, verify `/api/v1/health`, `/api/v1/ready`, `/docs`,
+  and the frontend. See `docs/deploy/rollback.md`.
 - After the verification window, delete the Python implementation and update
   README, deployment docs, and the issue-tracker repository name in
   `AGENTS.md`.
 - **Gate**: empty contract allowlist; all ported tests green against the clone;
   frontend works unchanged; rollback path exercised.
+
+Known external limitation: the frontend's Playwright live specs fetch a relative
+URL, so they run only through the frontend's own dev proxy, not against a
+separate API origin. That is a frontend test-harness constraint, not API
+behavior; live board verification is done through the Host or manually.
 
 ## Contract conformance strategy
 
@@ -182,15 +191,15 @@ phase 6.
 
 Every existing case must map to a surviving test; file names may change.
 
-| New domain | Existing files |
-| --- | --- |
-| `auth` | `test_auth_register`, `test_auth_session`, `test_google_auth`, `test_password_reset`, `test_password` |
-| `users` | `test_users`, `test_user_roles` |
-| `roles` | `test_role_reads`, `test_role_writes`, `test_role_bulk`, `test_role_soft_delete` |
-| `tasks` | `test_tasks`, `test_task_list`, `test_task_mutation`, `test_task_bulk`, `test_task_audit` |
-| `import/export` | `test_task_import`, `test_task_export` |
-| `dashboard` | `test_dashboard` |
-| `events` | `test_events` |
+| New domain      | Existing files                                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `auth`          | `test_auth_register`, `test_auth_session`, `test_google_auth`, `test_password_reset`, `test_password`                 |
+| `users`         | `test_users`, `test_user_roles`                                                                                       |
+| `roles`         | `test_role_reads`, `test_role_writes`, `test_role_bulk`, `test_role_soft_delete`                                      |
+| `tasks`         | `test_tasks`, `test_task_list`, `test_task_mutation`, `test_task_bulk`, `test_task_audit`                             |
+| `import/export` | `test_task_import`, `test_task_export`                                                                                |
+| `dashboard`     | `test_dashboard`                                                                                                      |
+| `events`        | `test_events`                                                                                                         |
 | `cross-cutting` | `test_smoke`, `test_errors`, `test_cors`, `test_rate_limit`, `test_seed`, `test_migrations`, `test_contract_coverage` |
 
 ## Risks and mitigations

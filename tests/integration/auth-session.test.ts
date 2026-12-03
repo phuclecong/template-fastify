@@ -166,9 +166,7 @@ describe('refresh, logout, and /users/me', () => {
     expect(body.refreshToken).toBeTruthy();
     expect(body.accessToken).toBeTruthy();
     expect(body.user.id).toBe(registered.user.id);
-    expect(sidOf(getApp().app, body.accessToken)).toBe(
-      sidOf(getApp().app, registered.accessToken),
-    );
+    expect(sidOf(getApp().app, body.accessToken)).toBe(sidOf(getApp().app, registered.accessToken));
   });
 
   it('revokes the session when an already-rotated refresh token is reused', async () => {

@@ -12,28 +12,23 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import type { Query } from 'pg';
+import Cursor from 'pg-cursor';
 import { z } from 'zod';
 
 import type { AppInstance } from '../../app.js';
 import { tasks, users } from '../../db/schema/index.js';
 import { ERROR_CODES, ProblemDetailError } from '../../lib/errors.js';
+import {
+  INVALID_SORT_FIELD_DETAIL,
+  nonNegativeIntSchema,
+  repeatedStringSchema,
+} from '../../lib/query-schemas.js';
 import { TASK_PRIORITIES, TASK_STATUSES, type TaskRow } from '../../lib/task-serializer.js';
 import { escapeLike } from '../../lib/text.js';
 
-export const INVALID_SORT_FIELD_DETAIL = 'Unknown sort field.';
+export { INVALID_SORT_FIELD_DETAIL } from '../../lib/query-schemas.js';
 export const ASSIGNEE_NOT_FOUND_DETAIL = 'No user exists with the given assigneeId.';
-
-const nonNegativeIntSchema = z.preprocess(
-  // An empty number is a parse failure (422), not zero, matching the reference.
-  (value) => (typeof value === 'string' && value.trim() === '' ? Number.NaN : value),
-  z.coerce.number().int().min(0),
-);
-
-/** Repeated query parameters arrive as a string (one) or an array (many). */
-const repeatedStringSchema = z.preprocess(
-  (value) => (value === undefined ? undefined : Array.isArray(value) ? value : [value]),
-  z.array(z.string()),
-);
 
 /**
  * Filters and ordering shared by `GET /tasks` and `GET /tasks/export`.
@@ -262,29 +257,61 @@ export interface TaskExportRow {
   assigneeEmail: string | null;
 }
 
+/** Rows fetched per round trip by the export cursor. */
+export const EXPORT_CURSOR_BATCH_SIZE = 100;
+
 /**
- * Load every match in a resolved Task view, unpaginated (for CSV export).
+ * Stream every match in a resolved Task view, unpaginated (for CSV export).
  *
- * A single `LEFT JOIN users ... AND users.deleted_at IS NULL` resolves the
- * Assignee email: an unassigned Task, or one pointing at a missing or Deleted
- * User, yields `null` without a second lookup so a Deleted email never leaks.
+ * A server-side cursor (`pg-cursor`) fetches rows in batches, so the export
+ * never materializes the whole board in memory before the first chunk. The
+ * projection, filters, and ordering are the same Drizzle query the list would
+ * build; a single `LEFT JOIN users ... AND users.deleted_at IS NULL` resolves
+ * the Assignee email, and an unassigned Task (or one pointing at a missing or
+ * Deleted User) yields `null` without a second lookup so a Deleted email never
+ * leaks.
  */
-export async function findAllTaskMatches(
+export async function* streamTaskExport(
   app: AppInstance,
   match: TaskMatchQuery,
-): Promise<TaskExportRow[]> {
-  return app.db.orm
+  batchSize: number = EXPORT_CURSOR_BATCH_SIZE,
+): AsyncGenerator<TaskExportRow> {
+  const query = app.db.orm
     .select({
       id: tasks.id,
       title: tasks.title,
       description: tasks.description,
       status: tasks.status,
       priority: tasks.priority,
-      dueDate: tasks.dueDate,
-      assigneeEmail: users.email,
+      // `toSQL()` emits raw column names, so alias the keys whose public name
+      // differs from the physical column; cursor rows are not run through
+      // Drizzle's mapper.
+      dueDate: sql<Date | null>`${tasks.dueDate}`.as('dueDate'),
+      assigneeEmail: sql<string | null>`${users.email}`.as('assigneeEmail'),
     })
     .from(tasks)
     .leftJoin(users, and(eq(tasks.assigneeId, users.id), isNull(users.deletedAt)))
     .where(match.where)
     .orderBy(...match.orderBy);
+  const { sql: text, params } = query.toSQL();
+
+  const client = await app.db.pool.connect();
+  let cursor: Cursor<TaskExportRow> | undefined;
+  try {
+    cursor = new Cursor<TaskExportRow>(text, params as unknown[]);
+    client.query(cursor as unknown as Query);
+
+    for (;;) {
+      const rows = await cursor.read(batchSize);
+      if (rows.length === 0) {
+        return;
+      }
+      for (const row of rows) {
+        yield row;
+      }
+    }
+  } finally {
+    await cursor?.close().catch(() => undefined);
+    client.release();
+  }
 }

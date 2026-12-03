@@ -6,13 +6,7 @@ import type { AppInstance } from '../../src/app.js';
 import type { DbClient } from '../../src/db/client.js';
 import { roles, userRoles } from '../../src/db/schema/index.js';
 import { assertContractResponse } from '../support/contract.js';
-import {
-  adminToken,
-  auth,
-  createDeletedUser,
-  memberToken,
-  PASSWORD,
-} from '../support/auth.js';
+import { adminToken, auth, createDeletedUser, memberToken, PASSWORD } from '../support/auth.js';
 import { api } from '../support/request.js';
 import { useTestApp } from '../support/app.js';
 
@@ -392,9 +386,7 @@ describe('role bulk operations', () => {
       expect(notAnObject.json().detail).toBe('The request body is malformed.');
       expect(invalidStatus.json().detail).toBe('The status must be active or inactive.');
       expect(nullStatus.json().detail).toBe('The status must be active or inactive.');
-      expect(invalidDescription.json().detail).toBe(
-        'The description must be a string or null.',
-      );
+      expect(invalidDescription.json().detail).toBe('The description must be a string or null.');
     });
 
     it('reports a duplicate not_found id once', async () => {

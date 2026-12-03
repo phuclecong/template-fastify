@@ -111,8 +111,8 @@ describe('role catalogue reads', () => {
         title: 'Editor',
         description: 'Can edit posts',
         status: 'inactive',
-        createdAt: '2024-05-02T03:00:00.000Z',
-        updatedAt: '2024-05-03T04:00:00.000Z',
+        createdAt: '2024-05-02T03:00:00Z',
+        updatedAt: '2024-05-03T04:00:00Z',
         createdBy: null,
         updatedBy: null,
       },
@@ -140,8 +140,8 @@ describe('role catalogue reads', () => {
     expect(body.title).toBe('Editor');
     expect(body.description).toBe('Can edit posts');
     expect(body.status).toBe('active');
-    expect(body.createdAt).toBe('2024-05-01T00:00:00.000Z');
-    expect(body.updatedAt).toBe('2024-05-01T00:00:00.000Z');
+    expect(body.createdAt).toBe('2024-05-01T00:00:00Z');
+    expect(body.updatedAt).toBe('2024-05-01T00:00:00Z');
     await assertContractResponse('getRole', 200, body);
 
     expect(missing.statusCode).toBe(404);
