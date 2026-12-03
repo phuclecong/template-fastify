@@ -20,5 +20,24 @@ export const createTaskBodySchema = z.object({
 
 export type CreateTaskBody = z.infer<typeof createTaskBodySchema>;
 
+/**
+ * Body of `PATCH /tasks/{id}`.
+ *
+ * Every field is optional: an omitted key leaves the stored value unchanged.
+ * `description`, `priority`, `assigneeId`, and `dueDate` accept explicit `null`
+ * to clear them; `title` and `status` do not, so `null` is a schema 422 exactly
+ * like the reference's non-nullable fields.
+ */
+export const updateTaskBodySchema = z.object({
+  title: z.string().min(1).max(255).optional(),
+  description: z.string().nullable().optional(),
+  status: z.enum(TASK_STATUSES).optional(),
+  priority: z.enum(TASK_PRIORITIES).nullable().optional(),
+  assigneeId: z.string().nullable().optional(),
+  dueDate: awareDateTimeSchema.nullable().optional(),
+});
+
+export type UpdateTaskBody = z.infer<typeof updateTaskBodySchema>;
+
 /** Path parameters for the single-task routes. */
 export const taskIdParamsSchema = z.object({ id: z.string() });
