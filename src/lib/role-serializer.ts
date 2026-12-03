@@ -22,6 +22,29 @@ export const roleResponseSchema = z.object({
 export type SerializedRole = z.infer<typeof roleResponseSchema>;
 
 /**
+ * A single Role id a bulk operation did not apply, and why.
+ *
+ * `validation` is only produced by bulk update (an over-length description);
+ * `referenced` only by bulk delete (a Role held by a live User).
+ */
+export const roleBulkFailureSchema = z.object({
+  id: z.string(),
+  reason: z.enum(['not_found', 'system_role', 'referenced', 'validation']),
+});
+
+export type RoleBulkFailure = z.infer<typeof roleBulkFailureSchema>;
+
+export const roleBulkUpdateResponseSchema = z.object({
+  updated: z.number().int(),
+  failed: z.array(roleBulkFailureSchema),
+});
+
+export const roleBulkDeleteResponseSchema = z.object({
+  deleted: z.number().int(),
+  failed: z.array(roleBulkFailureSchema),
+});
+
+/**
  * Serialize a Role for the API.
  *
  * Timestamps are normalized to UTC ISO-8601 instants; the audit actors stay
