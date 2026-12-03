@@ -50,11 +50,30 @@ export const eventsModule: FastifyPluginAsyncZod = async (app) => {
 
       reply.hijack();
       const raw = reply.raw;
+      // `reply.hijack()` takes the socket out of Fastify's lifecycle, so the
+      // @fastify/cors onSend hook never runs. The Host opens this stream from a
+      // different origin with EventSource, so the CORS header must be written
+      // here; the reference's CORSMiddleware added it to the streaming
+      // response automatically.
+      const origin = request.headers.origin;
+      const allowedOrigin =
+        origin !== undefined &&
+        (app.config.corsOrigins.includes('*') || app.config.corsOrigins.includes(origin))
+          ? origin
+          : undefined;
+
       raw.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache',
         'X-Accel-Buffering': 'no',
         Connection: 'keep-alive',
+        ...(allowedOrigin === undefined
+          ? {}
+          : {
+              'Access-Control-Allow-Origin': allowedOrigin,
+              'Access-Control-Allow-Credentials': 'true',
+              Vary: 'Origin',
+            }),
       });
 
       const disconnect = new AbortController();

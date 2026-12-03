@@ -1,0 +1,1462 @@
+{
+  "generatedAt": "2026-12-03T02:36:57.441Z",
+  "fastapiUrl": "http://127.0.0.1:8100/api/v1",
+  "fastifyUrl": "http://127.0.0.1:8101/api/v1",
+  "summary": {
+    "steps": 67,
+    "matching": 67,
+    "differing": 0,
+    "acceptedDifferences": 83,
+    "unexplainedDifferences": 0
+  },
+  "steps": [
+    {
+      "step": "cors-preflight-tasks",
+      "request": {
+        "method": "OPTIONS",
+        "path": "/tasks"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.body",
+          "fastapi": "OK",
+          "fastify": null,
+          "accepted": true,
+          "reason": "Both are successful preflight responses: FastAPI answers 200 text/plain \"OK\"; @fastify/cors answers 204 with no body (the Vitest CORS suite pins 204). Browsers accept any 2xx."
+        },
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        },
+        {
+          "path": "$.headers.content-type",
+          "fastapi": "text/plain",
+          "accepted": true,
+          "reason": "Preflight response metadata differs (cache-vary read set and body media type). CORS allow-origin/methods/headers/credentials/max-age are equivalent, so browser behavior is unchanged."
+        },
+        {
+          "path": "$.headers.vary",
+          "fastapi": "access-control-request-headers, access-control-request-method, access-control-request-private-network, origin",
+          "fastify": "access-control-request-headers, origin",
+          "accepted": true,
+          "reason": "Preflight response metadata differs (cache-vary read set and body media type). CORS allow-origin/methods/headers/credentials/max-age are equivalent, so browser behavior is unchanged."
+        },
+        {
+          "path": "$.status",
+          "fastapi": 200,
+          "fastify": 204,
+          "accepted": true,
+          "reason": "Both are successful preflight responses: FastAPI answers 200 text/plain \"OK\"; @fastify/cors answers 204 with no body (the Vitest CORS suite pins 204). Browsers accept any 2xx."
+        }
+      ]
+    },
+    {
+      "step": "auth-login-admin",
+      "request": {
+        "method": "POST",
+        "path": "/auth/login",
+        "body": {
+          "email": "admin@example.com",
+          "password": "<redacted>"
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-me-admin",
+      "request": {
+        "method": "GET",
+        "path": "/users/me"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-update-profile",
+      "request": {
+        "method": "PATCH",
+        "path": "/users/me",
+        "body": {
+          "name": "  Ada Admin Renamed  "
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "auth-register-new-user",
+      "request": {
+        "method": "POST",
+        "path": "/auth/register",
+        "body": {
+          "name": "Golden New User",
+          "email": "golden-new@example.com",
+          "password": "<redacted>"
+        }
+      },
+      "status": 201,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "auth-login-new-user",
+      "request": {
+        "method": "POST",
+        "path": "/auth/login",
+        "body": {
+          "email": "golden-new@example.com",
+          "password": "<redacted>"
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "auth-refresh-rotate",
+      "request": {
+        "method": "POST",
+        "path": "/auth/refresh",
+        "body": {
+          "refreshToken": "<opaque-token>"
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "auth-refresh-old-token-reuse",
+      "request": {
+        "method": "POST",
+        "path": "/auth/refresh",
+        "body": {
+          "refreshToken": "<opaque-token>"
+        }
+      },
+      "status": 401,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "auth-refresh-revoked-session",
+      "request": {
+        "method": "POST",
+        "path": "/auth/refresh",
+        "body": {
+          "refreshToken": "<opaque-token>"
+        }
+      },
+      "status": 401,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "auth-logout",
+      "request": {
+        "method": "POST",
+        "path": "/auth/logout"
+      },
+      "status": 204,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-me-after-logout",
+      "request": {
+        "method": "GET",
+        "path": "/users/me"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-list",
+      "request": {
+        "method": "GET",
+        "path": "/users"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-list-filtered",
+      "request": {
+        "method": "GET",
+        "path": "/users?q=ada&_sort=email&_order=asc&_start=0&_end=2"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-list-by-role",
+      "request": {
+        "method": "GET",
+        "path": "/users?roleId=rol_11111111-1111-4111-8111-111111111111"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-replace-roles",
+      "request": {
+        "method": "PUT",
+        "path": "/users/a0000000-0000-4000-8000-000000000002/roles",
+        "body": {
+          "roleIds": ["rol_member", "rol_11111111-1111-4111-8111-111111111111"]
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-demote-last-admin",
+      "request": {
+        "method": "PUT",
+        "path": "/users/a0000000-0000-4000-8000-000000000001/roles",
+        "body": {
+          "roleIds": ["rol_member"]
+        }
+      },
+      "status": 409,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-roles-empty",
+      "request": {
+        "method": "PUT",
+        "path": "/users/a0000000-0000-4000-8000-000000000002/roles",
+        "body": {
+          "roleIds": []
+        }
+      },
+      "status": 400,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-roles-duplicate",
+      "request": {
+        "method": "PUT",
+        "path": "/users/a0000000-0000-4000-8000-000000000002/roles",
+        "body": {
+          "roleIds": ["rol_member", "rol_member"]
+        }
+      },
+      "status": 400,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-roles-unknown",
+      "request": {
+        "method": "PUT",
+        "path": "/users/a0000000-0000-4000-8000-000000000002/roles",
+        "body": {
+          "roleIds": ["rol_member", "<role-id>"]
+        }
+      },
+      "status": 400,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-roles-deleted-user",
+      "request": {
+        "method": "PUT",
+        "path": "/users/a0000000-0000-4000-8000-000000000004/roles",
+        "body": {
+          "roleIds": ["rol_member"]
+        }
+      },
+      "status": 404,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "roles-list-filtered",
+      "request": {
+        "method": "GET",
+        "path": "/roles?title_like=eng&_sort=title"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "roles-get",
+      "request": {
+        "method": "GET",
+        "path": "/roles/rol_11111111-1111-4111-8111-111111111111"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "roles-create",
+      "request": {
+        "method": "POST",
+        "path": "/roles",
+        "body": {
+          "title": "  Reviewers  ",
+          "description": "  "
+        }
+      },
+      "status": 201,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "roles-create-duplicate",
+      "request": {
+        "method": "POST",
+        "path": "/roles",
+        "body": {
+          "title": "reviewers"
+        }
+      },
+      "status": 409,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "roles-update",
+      "request": {
+        "method": "PATCH",
+        "path": "/roles/rol_1eb0ac61-4669-4553-820c-bbce4e1aef92",
+        "body": {
+          "description": "Reviews changes",
+          "status": "inactive"
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "roles-deactivate-system-role",
+      "request": {
+        "method": "PATCH",
+        "path": "/roles/rol_admin",
+        "body": {
+          "status": "inactive"
+        }
+      },
+      "status": 409,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "roles-bulk-update",
+      "request": {
+        "method": "PATCH",
+        "path": "/roles/bulk",
+        "body": {
+          "ids": ["<role-id>", "rol_admin", "<role-id>"],
+          "status": "inactive"
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "roles-list-inactive",
+      "request": {
+        "method": "GET",
+        "path": "/roles?status=inactive&_sort=title"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "roles-bulk-delete",
+      "request": {
+        "method": "POST",
+        "path": "/roles/bulk-delete",
+        "body": {
+          "ids": ["<role-id>", "rol_member", "<role-id>"]
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "roles-get-deleted",
+      "request": {
+        "method": "GET",
+        "path": "/roles/rol_1eb0ac61-4669-4553-820c-bbce4e1aef92"
+      },
+      "status": 404,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "roles-reuse-deleted-title",
+      "request": {
+        "method": "POST",
+        "path": "/roles",
+        "body": {
+          "title": "Reviewers",
+          "description": "Recreated after deletion"
+        }
+      },
+      "status": 201,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "roles-delete-reused",
+      "request": {
+        "method": "DELETE",
+        "path": "/roles/rol_5ca3b9eb-6eb2-404a-9c29-dbda22d1c7d2"
+      },
+      "status": 204,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-list-filtered",
+      "request": {
+        "method": "GET",
+        "path": "/tasks?q=audit&_sort=title"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-create",
+      "request": {
+        "method": "POST",
+        "path": "/tasks",
+        "body": {
+          "title": "Golden task",
+          "description": "created by the golden sequence",
+          "status": "todo",
+          "priority": "high",
+          "assigneeId": "a0000000-0000-4000-8000-000000000002",
+          "dueDate": "<instant:1772600767000>"
+        }
+      },
+      "status": 201,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-create-done",
+      "request": {
+        "method": "POST",
+        "path": "/tasks",
+        "body": {
+          "title": "Born done",
+          "status": "done"
+        }
+      },
+      "status": 400,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-create-date-only",
+      "request": {
+        "method": "POST",
+        "path": "/tasks",
+        "body": {
+          "title": "Date only",
+          "dueDate": "2026-03-04"
+        }
+      },
+      "status": 422,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.body.detail",
+          "fastapi": "body.dueDate: Input should have timezone info",
+          "fastify": "dueDate: Invalid ISO datetime",
+          "accepted": true,
+          "reason": "Human-readable detail/message wording differs (Pydantic vs Zod or the generic reference 404 text); type, title, status, and the stable code match exactly."
+        },
+        {
+          "path": "$.body.message",
+          "fastapi": "body.dueDate: Input should have timezone info",
+          "fastify": "dueDate: Invalid ISO datetime",
+          "accepted": true,
+          "reason": "Human-readable detail/message wording differs (Pydantic vs Zod or the generic reference 404 text); type, title, status, and the stable code match exactly."
+        },
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-create-unknown-assignee",
+      "request": {
+        "method": "POST",
+        "path": "/tasks",
+        "body": {
+          "title": "Unknown assignee",
+          "assigneeId": "<uuid>"
+        }
+      },
+      "status": 400,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-get-created",
+      "request": {
+        "method": "GET",
+        "path": "/tasks/726e043d-1978-470f-a1a8-c034235333b6"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-update-in-progress",
+      "request": {
+        "method": "PATCH",
+        "path": "/tasks/726e043d-1978-470f-a1a8-c034235333b6",
+        "body": {
+          "status": "in-progress",
+          "description": null
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-update-done",
+      "request": {
+        "method": "PATCH",
+        "path": "/tasks/726e043d-1978-470f-a1a8-c034235333b6",
+        "body": {
+          "status": "done"
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-update-illegal-transition",
+      "request": {
+        "method": "PATCH",
+        "path": "/tasks/726e043d-1978-470f-a1a8-c034235333b6",
+        "body": {
+          "status": "todo"
+        }
+      },
+      "status": 400,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-update-null-title",
+      "request": {
+        "method": "PATCH",
+        "path": "/tasks/726e043d-1978-470f-a1a8-c034235333b6",
+        "body": {
+          "title": null
+        }
+      },
+      "status": 422,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.body.detail",
+          "fastapi": "body: Value error, title cannot be null",
+          "fastify": "title: Invalid input: expected string, received null",
+          "accepted": true,
+          "reason": "Human-readable detail/message wording differs (Pydantic vs Zod or the generic reference 404 text); type, title, status, and the stable code match exactly."
+        },
+        {
+          "path": "$.body.message",
+          "fastapi": "body: Value error, title cannot be null",
+          "fastify": "title: Invalid input: expected string, received null",
+          "accepted": true,
+          "reason": "Human-readable detail/message wording differs (Pydantic vs Zod or the generic reference 404 text); type, title, status, and the stable code match exactly."
+        },
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-get-deleted-fixture",
+      "request": {
+        "method": "GET",
+        "path": "/tasks/b0000000-0000-4000-8000-000000000005"
+      },
+      "status": 404,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-list-multi-filter",
+      "request": {
+        "method": "GET",
+        "path": "/tasks?status=todo&status=in-progress&priority=medium&assigneeId=a0000000-0000-4000-8000-000000000002&_sort=title"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-list-due-range",
+      "request": {
+        "method": "GET",
+        "path": "/tasks?dueDate_gte=2025-01-01T00:00:00Z&dueDate_lte=2026-12-31T23:59:59Z&_sort=dueDate"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-list-date-only-range",
+      "request": {
+        "method": "GET",
+        "path": "/tasks?dueDate_gte=2026-01-01"
+      },
+      "status": 422,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.body.detail",
+          "fastapi": "query.dueDate_gte: Input should have timezone info",
+          "fastify": "dueDate_gte: Invalid ISO datetime",
+          "accepted": true,
+          "reason": "Human-readable detail/message wording differs (Pydantic vs Zod or the generic reference 404 text); type, title, status, and the stable code match exactly."
+        },
+        {
+          "path": "$.body.message",
+          "fastapi": "query.dueDate_gte: Input should have timezone info",
+          "fastify": "dueDate_gte: Invalid ISO datetime",
+          "accepted": true,
+          "reason": "Human-readable detail/message wording differs (Pydantic vs Zod or the generic reference 404 text); type, title, status, and the stable code match exactly."
+        },
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-list-unknown-sort",
+      "request": {
+        "method": "GET",
+        "path": "/tasks?_sort=bogus"
+      },
+      "status": 400,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-list-unassigned",
+      "request": {
+        "method": "GET",
+        "path": "/tasks?assigneeId=unassigned&_sort=title"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-list-unknown-assignee-filter",
+      "request": {
+        "method": "GET",
+        "path": "/tasks?assigneeId=a0000000-0000-4000-8000-000000000099"
+      },
+      "status": 400,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-export",
+      "request": {
+        "method": "GET",
+        "path": "/tasks/export?_sort=title&_order=asc"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-import-preview",
+      "request": {
+        "method": "POST",
+        "path": "/tasks/import",
+        "body": {
+          "dryRun": true,
+          "rows": [
+            {
+              "line": 1,
+              "id": "b0000000-0000-4000-8000-000000000002",
+              "title": "Audit roles",
+              "status": "todo",
+              "priority": "low",
+              "assignee": "grace@example.com",
+              "dueDate": "<instant:1769904000000>"
+            },
+            {
+              "line": 2,
+              "title": "Imported task",
+              "status": "todo",
+              "priority": "high",
+              "assignee": "ada@example.com",
+              "dueDate": "<instant:1775369228000>"
+            },
+            {
+              "line": 3,
+              "title": "Bad status",
+              "status": "urgent"
+            },
+            {
+              "line": 4,
+              "id": "<uuid>",
+              "title": "Unknown id"
+            },
+            {
+              "line": 5,
+              "id": "b0000000-0000-4000-8000-000000000002",
+              "title": "Duplicate A"
+            },
+            {
+              "line": 6,
+              "id": "b0000000-0000-4000-8000-000000000002",
+              "title": "Duplicate B"
+            }
+          ]
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-import-apply",
+      "request": {
+        "method": "POST",
+        "path": "/tasks/import",
+        "body": {
+          "dryRun": false,
+          "rows": [
+            {
+              "line": 1,
+              "id": "b0000000-0000-4000-8000-000000000002",
+              "title": "Audit roles",
+              "status": "todo",
+              "priority": "low",
+              "assignee": "grace@example.com",
+              "dueDate": "<instant:1769904000000>"
+            },
+            {
+              "line": 2,
+              "title": "Imported task",
+              "status": "todo",
+              "priority": "high",
+              "assignee": "ada@example.com",
+              "dueDate": "<instant:1775369228000>"
+            },
+            {
+              "line": 3,
+              "title": "Bad status",
+              "status": "urgent"
+            },
+            {
+              "line": 4,
+              "id": "<uuid>",
+              "title": "Unknown id"
+            },
+            {
+              "line": 5,
+              "id": "b0000000-0000-4000-8000-000000000002",
+              "title": "Duplicate A"
+            },
+            {
+              "line": 6,
+              "id": "b0000000-0000-4000-8000-000000000002",
+              "title": "Duplicate B"
+            }
+          ]
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-bulk-update",
+      "request": {
+        "method": "PATCH",
+        "path": "/tasks/bulk",
+        "body": {
+          "ids": ["b0000000-0000-4000-8000-000000000002", "<uuid>", "<uuid>"],
+          "priority": "low"
+        }
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "dashboard-summary",
+      "request": {
+        "method": "GET",
+        "path": "/dashboard/summary"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-delete",
+      "request": {
+        "method": "DELETE",
+        "path": "/tasks/726e043d-1978-470f-a1a8-c034235333b6"
+      },
+      "status": 204,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-get-after-delete",
+      "request": {
+        "method": "GET",
+        "path": "/tasks/726e043d-1978-470f-a1a8-c034235333b6"
+      },
+      "status": 404,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "tasks-delete-again",
+      "request": {
+        "method": "DELETE",
+        "path": "/tasks/726e043d-1978-470f-a1a8-c034235333b6"
+      },
+      "status": 404,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-delete-new-user",
+      "request": {
+        "method": "DELETE",
+        "path": "/users/02bb034b-5979-4517-8481-331d4b90f256"
+      },
+      "status": 204,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "auth-login-deleted-user",
+      "request": {
+        "method": "POST",
+        "path": "/auth/login",
+        "body": {
+          "email": "golden-new@example.com",
+          "password": "<redacted>"
+        }
+      },
+      "status": 401,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-delete-self",
+      "request": {
+        "method": "DELETE",
+        "path": "/users/a0000000-0000-4000-8000-000000000001"
+      },
+      "status": 403,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-delete-already-deleted",
+      "request": {
+        "method": "DELETE",
+        "path": "/users/a0000000-0000-4000-8000-000000000004"
+      },
+      "status": 404,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "users-list-after-delete",
+      "request": {
+        "method": "GET",
+        "path": "/users?q=golden-new"
+      },
+      "status": 200,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "errors-no-token",
+      "request": {
+        "method": "GET",
+        "path": "/users/me"
+      },
+      "status": 401,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "errors-garbage-token",
+      "request": {
+        "method": "GET",
+        "path": "/users/me"
+      },
+      "status": 401,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "errors-register-validation",
+      "request": {
+        "method": "POST",
+        "path": "/auth/register",
+        "body": {
+          "name": "",
+          "email": "not-an-email",
+          "password": "<redacted>"
+        }
+      },
+      "status": 422,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.body.detail",
+          "fastapi": "body.name: String should have at least 1 character; body.email: value is not a valid email address: An email address must have an @-sign.; body.password: String should have at least 8 characters",
+          "fastify": "name: Too small: expected string to have >=1 characters; email: Invalid email address; password: Too small: expected string to have >=8 characters",
+          "accepted": true,
+          "reason": "Human-readable detail/message wording differs (Pydantic vs Zod or the generic reference 404 text); type, title, status, and the stable code match exactly."
+        },
+        {
+          "path": "$.body.message",
+          "fastapi": "body.name: String should have at least 1 character; body.email: value is not a valid email address: An email address must have an @-sign.; body.password: String should have at least 8 characters",
+          "fastify": "name: Too small: expected string to have >=1 characters; email: Invalid email address; password: Too small: expected string to have >=8 characters",
+          "accepted": true,
+          "reason": "Human-readable detail/message wording differs (Pydantic vs Zod or the generic reference 404 text); type, title, status, and the stable code match exactly."
+        },
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "errors-malformed-json",
+      "request": {
+        "method": "POST",
+        "path": "/auth/login"
+      },
+      "status": 422,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.body.detail",
+          "fastapi": "body.1: JSON decode error",
+          "fastify": "body: JSON decode error",
+          "accepted": true,
+          "reason": "Human-readable detail/message wording differs (Pydantic vs Zod or the generic reference 404 text); type, title, status, and the stable code match exactly."
+        },
+        {
+          "path": "$.body.message",
+          "fastapi": "body.1: JSON decode error",
+          "fastify": "body: JSON decode error",
+          "accepted": true,
+          "reason": "Human-readable detail/message wording differs (Pydantic vs Zod or the generic reference 404 text); type, title, status, and the stable code match exactly."
+        },
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    },
+    {
+      "step": "errors-unknown-route",
+      "request": {
+        "method": "GET",
+        "path": "/does-not-exist"
+      },
+      "status": 404,
+      "matching": true,
+      "differences": [
+        {
+          "path": "$.body.detail",
+          "fastapi": "Not Found",
+          "fastify": "Route GET /api/v1/does-not-exist not found.",
+          "accepted": true,
+          "reason": "Human-readable detail/message wording differs (Pydantic vs Zod or the generic reference 404 text); type, title, status, and the stable code match exactly."
+        },
+        {
+          "path": "$.body.message",
+          "fastapi": "Not Found",
+          "fastify": "Route GET /api/v1/does-not-exist not found.",
+          "accepted": true,
+          "reason": "Human-readable detail/message wording differs (Pydantic vs Zod or the generic reference 404 text); type, title, status, and the stable code match exactly."
+        },
+        {
+          "path": "$.headers.access-control-expose-headers",
+          "fastify": "content-disposition, x-request-id, x-total-count",
+          "accepted": true,
+          "reason": "Fastify intentionally exposes X-Total-Count, Content-Disposition, and X-Request-Id cross-origin; the FastAPI reference exposed none. Additive and required for the Host table headers/downloads."
+        }
+      ]
+    }
+  ]
+}

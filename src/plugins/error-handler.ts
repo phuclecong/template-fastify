@@ -50,6 +50,28 @@ export const errorHandlerPlugin = fp(
           );
       }
 
+      // Fastify's default JSON parser reports malformed content as 400
+      // `invalid_request`. The reference (Pydantic) and ADR-0012 treat a
+      // malformed body as a request-schema failure: 422 `validation_error`.
+      // Hand-parsed scopes (profile, role sets, Google sign-in, import) replace
+      // this parser and keep their own 400/422 semantics, so this mapping only
+      // applies to schema-validated routes.
+      if (
+        error.code === 'FST_ERR_CTP_INVALID_JSON_BODY' ||
+        error.code === 'FST_ERR_CTP_EMPTY_JSON_BODY'
+      ) {
+        return reply
+          .code(422)
+          .send(
+            buildProblemDetail(
+              app.config.problemsBaseUrl,
+              422,
+              ERROR_CODES.validationError,
+              'body: JSON decode error',
+            ),
+          );
+      }
+
       if (isResponseSerializationError(error)) {
         request.log.error({ err: error }, 'response serialization failed');
         return reply

@@ -11,10 +11,14 @@ export const corsPlugin = fp(
     await app.register(cors, {
       origin: origins.includes('*') ? true : origins,
       credentials: true,
-      methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
+      // Starlette advertises QUERY alongside the standard methods; matching the
+      // reference keeps the preflight metadata equivalent.
+      methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS', 'QUERY'],
+      // Omitted on purpose: @fastify/cors then reflects the requested headers,
+      // as Starlette's wildcard allow-list does. Authorization, Content-Type,
+      // and X-Request-Id are all permitted when the browser asks for them.
       exposedHeaders: ['X-Request-Id', 'X-Total-Count', 'Content-Disposition'],
-      maxAge: 86_400,
+      maxAge: 600,
     });
   },
   { name: 'cors' },
