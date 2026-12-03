@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppInstance } from '../../src/app.js';
 import type { DbClient } from '../../src/db/client.js';
 import { tasks } from '../../src/db/schema/index.js';
+import { liveEventBus, TASKS_CHANNEL } from '../../src/modules/events/bus.js';
 import { adminToken, auth, createDeletedUser, PASSWORD } from '../support/auth.js';
 import { contractOperation } from '../support/contract.js';
 import { api } from '../support/request.js';
@@ -638,8 +639,23 @@ describe('GET /api/v1/tasks/export', () => {
   });
 
   // The apply half of the reference round-trip test lives with the import endpoint
-  // (ticket #17); export is read-only and the event bus lands with live updates
-  // (ticket #15).
+  // (ticket #17).
   it.todo('re-imports an unchanged export as updates (needs POST /tasks/import)');
-  it.todo('publishes no events (needs the in-process event bus)');
+
+  it('publishes no events because export is read-only', async () => {
+    const app = getApp().app;
+    const { token } = await registerUser(app);
+    await createTask(app, token, { title: 'Export me' });
+    const queue = liveEventBus.subscribe(TASKS_CHANNEL);
+
+    try {
+      const response = await api(app).get(EXPORT_URL, { headers: auth(token) });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toContain('Export me');
+      expect(queue.tryNext()).toBeUndefined();
+    } finally {
+      liveEventBus.unsubscribe(TASKS_CHANNEL, queue);
+    }
+  });
 });
