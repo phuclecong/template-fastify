@@ -38,6 +38,10 @@ RUN pnpm install --prod --frozen-lockfile \
   && rm -rf /root/.npm
 
 COPY --from=build /app/dist ./dist
+# `tsc` does not copy the Drizzle SQL/meta files; the migration runner resolves
+# them next to its compiled module so one-off migrate/baseline jobs work in the
+# production image.
+COPY --from=build /app/src/db/migrations ./dist/db/migrations
 
 # The node image ships an unprivileged `node` user (uid 1000).
 USER node

@@ -167,12 +167,22 @@ export async function buildApp(options: BuildAppOptions): Promise<AppInstance> {
   routeTables.set(app, routes);
 
   app.addHook('onRoute', (route) => {
+    const operationId = operationIdFor(route.config, route.schema);
+
+    // `@fastify/swagger` reads the operation id from the route schema, while
+    // the contract-coverage test reads it from route config. Mirror it into the
+    // schema (before Swagger's own onRoute hook runs) so `/docs/json` exposes
+    // the stable contract operationId as well.
+    if (operationId !== undefined && route.schema !== undefined) {
+      (route.schema as { operationId?: string }).operationId = operationId;
+    }
+
     const methods = Array.isArray(route.method) ? route.method : [route.method];
     for (const method of methods) {
       routes.push({
         method: method.toLowerCase(),
         url: route.url,
-        operationId: operationIdFor(route.config, route.schema),
+        operationId,
       });
     }
   });
