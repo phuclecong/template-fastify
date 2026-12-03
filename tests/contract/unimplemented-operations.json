@@ -1,6 +1,5 @@
 [
   "get /api/v1/dashboard/summary",
   "get /api/v1/events",
-  "patch /api/v1/tasks/bulk",
   "post /api/v1/tasks/import"
 ]

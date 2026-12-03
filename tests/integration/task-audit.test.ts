@@ -66,6 +66,16 @@ function patchTask(
   return api(app).patch(`${TASKS_URL}/${taskId}`, { headers: auth(token), payload });
 }
 
+function bulkUpdate(app: AppInstance, token: string, payload: Record<string, unknown>) {
+  return api(app).patch(`${TASKS_URL}/bulk`, { headers: auth(token), payload });
+}
+
+async function fetchTask(app: AppInstance, token: string, taskId: string): Promise<TaskBody> {
+  const response = await api(app).get(`${TASKS_URL}/${taskId}`, { headers: auth(token) });
+  expect(response.statusCode).toBe(200);
+  return response.json() as TaskBody;
+}
+
 function instant(value: string): number {
   return new Date(value).getTime();
 }
@@ -135,6 +145,91 @@ describe('task audit fields', () => {
     expect(body.createdBy).toBe(member.userId);
     expect(body.updatedBy).toBe(admin.userId);
     expect(instant(body.updatedAt)).toBeGreaterThan(instant(task.createdAt));
+  });
+
+  it('records the caller and advances updatedAt on every bulk-updated Task', async () => {
+    const app = getApp().app;
+    const member = await registerUser(app, 'ada@example.com');
+    const first = await createOwnedTask(app, member);
+    const second = await createOwnedTask(app, member);
+
+    const response = await bulkUpdate(app, member.token, {
+      ids: [first.id, second.id],
+      priority: 'high',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ updated: 2, failed: [] });
+    for (const created of [first, second]) {
+      const body = await fetchTask(app, member.token, created.id);
+      expect(body.createdBy).toBe(member.userId);
+      expect(body.updatedBy).toBe(member.userId);
+      expect(instant(body.updatedAt)).toBeGreaterThan(instant(created.createdAt));
+    }
+  });
+
+  it('records an Administrator as the last bulk updater without changing the creator', async () => {
+    const app = getApp().app;
+    const member = await registerUser(app, 'ada@example.com');
+    const task = await createOwnedTask(app, member);
+    const admin = await adminSession(app, getApp().db);
+
+    const response = await bulkUpdate(app, admin.token, {
+      ids: [task.id],
+      priority: 'high',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ updated: 1, failed: [] });
+    const body = await fetchTask(app, admin.token, task.id);
+    expect(body.createdBy).toBe(member.userId);
+    expect(body.updatedBy).toBe(admin.userId);
+  });
+
+  it('only touches Tasks that were updated by a bulk request', async () => {
+    const app = getApp().app;
+    const assignee = await registerUser(app, 'owner@example.com');
+    const other = await registerUser(app, 'other@example.com');
+    const own = await createOwnedTask(app, assignee);
+    const theirs = await createOwnedTask(app, other);
+
+    const response = await bulkUpdate(app, assignee.token, {
+      ids: [own.id, theirs.id],
+      priority: 'high',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().updated).toBe(1);
+
+    const ownAfter = await fetchTask(app, assignee.token, own.id);
+    const theirsAfter = await fetchTask(app, other.token, theirs.id);
+    expect(ownAfter.updatedBy).toBe(assignee.userId);
+    expect(instant(ownAfter.updatedAt)).toBeGreaterThan(instant(own.createdAt));
+    expect(theirsAfter.updatedBy).toBe(other.userId);
+    expect(theirsAfter.updatedAt).toBe(theirs.updatedAt);
+  });
+
+  it('ignores client-supplied audit fields on bulk PATCH', async () => {
+    const app = getApp().app;
+    const member = await registerUser(app, 'ada@example.com');
+    const impostor = await registerUser(app, 'impostor@example.com');
+    const task = await createOwnedTask(app, member);
+
+    const response = await bulkUpdate(app, member.token, {
+      ids: [task.id],
+      priority: 'high',
+      createdBy: impostor.userId,
+      updatedBy: impostor.userId,
+      createdAt: '2000-01-01T00:00:00Z',
+      updatedAt: '2000-01-01T00:00:00Z',
+    });
+
+    expect(response.statusCode).toBe(200);
+    const body = await fetchTask(app, member.token, task.id);
+    expect(body.createdBy).toBe(member.userId);
+    expect(body.updatedBy).toBe(member.userId);
+    expect(body.createdAt).toBe(task.createdAt);
+    expect(body.updatedAt).not.toBe('2000-01-01T00:00:00Z');
   });
 
   it('ignores client-supplied audit fields on PATCH', async () => {

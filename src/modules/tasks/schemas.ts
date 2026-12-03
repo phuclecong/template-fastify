@@ -39,5 +39,41 @@ export const updateTaskBodySchema = z.object({
 
 export type UpdateTaskBody = z.infer<typeof updateTaskBodySchema>;
 
+/**
+ * Body of `PATCH /tasks/bulk`.
+ *
+ * `ids` is a non-empty array; a duplicate id is applied and reported once. At
+ * least one writable field must be present. `status` is not nullable, while
+ * `priority`, `assigneeId`, and `dueDate` accept explicit `null` to clear them.
+ * Unknown keys (including client-supplied audit fields) are stripped.
+ */
+export const bulkUpdateTasksBodySchema = z
+  .object({
+    ids: z.array(z.string()).min(1),
+    status: z.enum(TASK_STATUSES).optional(),
+    priority: z.enum(TASK_PRIORITIES).nullable().optional(),
+    assigneeId: z.string().nullable().optional(),
+    dueDate: awareDateTimeSchema.nullable().optional(),
+  })
+  .refine(
+    (body) =>
+      Object.hasOwn(body, 'status') ||
+      Object.hasOwn(body, 'priority') ||
+      Object.hasOwn(body, 'assigneeId') ||
+      Object.hasOwn(body, 'dueDate'),
+    { message: 'At least one of status, priority, assigneeId, or dueDate is required.' },
+  );
+
+export type BulkUpdateTasksBody = z.infer<typeof bulkUpdateTasksBodySchema>;
+
+/** A single id that was not updated, and the human-readable reason. */
+export const bulkFailureSchema = z.object({ id: z.string(), reason: z.string() });
+
+/** Result of a bulk update (contract `TaskBulkUpdateResponse`). */
+export const bulkUpdateTasksResponseSchema = z.object({
+  updated: z.number().int(),
+  failed: z.array(bulkFailureSchema),
+});
+
 /** Path parameters for the single-task routes. */
 export const taskIdParamsSchema = z.object({ id: z.string() });
