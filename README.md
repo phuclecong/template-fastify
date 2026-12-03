@@ -1,4 +1,6 @@
-# Template Dashboard API
+# Template Fastify
+
+[Understanding this repository](./docs/understanding-this-repository/README.md)
 
 A contract-first dashboard API implemented in TypeScript with **Fastify 5** and
 **Drizzle ORM** over PostgreSQL. The handwritten OpenAPI contract in
