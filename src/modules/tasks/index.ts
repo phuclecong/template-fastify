@@ -18,6 +18,7 @@ import {
   taskResponseSchema,
 } from '../../lib/task-serializer.js';
 import { toIsoInstant } from '../../lib/time.js';
+import { publishTaskEvent } from '../events/bus.js';
 import {
   ASSIGNEE_NOT_FOUND_DETAIL,
   buildTaskMatchQuery,
@@ -264,6 +265,9 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
         throw new Error('Task insert returned no row');
       }
 
+      // The insert commits before control returns; publish only after commit.
+      publishTaskEvent('created', [created.id]);
+
       return reply.code(201).send(serializeTask(created));
     },
   );
@@ -321,6 +325,7 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
       }
 
       let updated = 0;
+      const updatedIds: string[] = [];
 
       await app.db.orm.transaction(async (tx) => {
         for (const task of updatable) {
@@ -358,8 +363,12 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
 
           await tx.update(tasks).set(changes).where(eq(tasks.id, task.id));
           updated += 1;
+          updatedIds.push(task.id);
         }
       });
+
+      // One invalidation event per bulk request, after the single commit.
+      publishTaskEvent('updated', updatedIds);
 
       return { updated, failed };
     },
@@ -455,6 +464,9 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
       if (updated === undefined) {
         throw taskNotFound();
       }
+
+      publishTaskEvent('updated', [updated.id]);
+
       return serializeTask(updated);
     },
   );
@@ -481,6 +493,8 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
 
       const now = new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1));
       await app.db.orm.update(tasks).set(markDeleted(caller.id, now)).where(eq(tasks.id, task.id));
+
+      publishTaskEvent('deleted', [task.id]);
 
       return reply.code(204).send();
     },

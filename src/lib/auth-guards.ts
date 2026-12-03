@@ -4,10 +4,7 @@ import fp from 'fastify-plugin';
 
 import type { AppInstance } from '../app.js';
 import { ADMIN_ROLE_ID, userRoles, users } from '../db/schema/index.js';
-import {
-  hasCurrentPasswordVersion,
-  type AccessTokenClaims,
-} from './auth-tokens.js';
+import { hasCurrentPasswordVersion, type AccessTokenClaims } from './auth-tokens.js';
 import { ERROR_CODES, ProblemDetailError } from './errors.js';
 import type { UserRow } from './user-serializer.js';
 
@@ -31,22 +28,20 @@ function bearerToken(request: FastifyRequest): string {
   return token;
 }
 
-interface Authenticated {
+export interface Authenticated {
   user: UserRow;
   payload: AccessTokenClaims;
 }
 
 /**
- * Resolve the live User behind a bearer access token.
+ * Resolve the live User behind an access token.
  *
  * Rejects a missing/malformed/expired token, a Deleted User, and a token whose
  * `pv` no longer matches the User's password version. Roles are deliberately
  * not part of the token: every request reloads the User, so Role changes apply
  * immediately.
  */
-async function authenticate(app: AppInstance, request: FastifyRequest): Promise<Authenticated> {
-  const token = bearerToken(request);
-
+async function resolveAuthenticated(app: AppInstance, token: string): Promise<Authenticated> {
   let payload: AccessTokenClaims;
   try {
     payload = app.jwt.verify<AccessTokenClaims>(token);
@@ -70,6 +65,25 @@ async function authenticate(app: AppInstance, request: FastifyRequest): Promise<
   }
 
   return { user, payload };
+}
+
+async function authenticate(app: AppInstance, request: FastifyRequest): Promise<Authenticated> {
+  return resolveAuthenticated(app, bearerToken(request));
+}
+
+/**
+ * Resolve the live User behind a token supplied outside the Authorization
+ * header (the SSE `access_token` query parameter, because `EventSource` cannot
+ * set headers). Missing or empty tokens are rejected exactly like invalid ones.
+ */
+export async function authenticateAccessToken(
+  app: AppInstance,
+  token: string | undefined,
+): Promise<Authenticated> {
+  if (token === undefined || token.length === 0) {
+    throw invalidAccessToken();
+  }
+  return resolveAuthenticated(app, token);
 }
 
 /** Return the User set by a guard, or throw 401 if a route forgot to apply one. */
@@ -116,10 +130,7 @@ export const authGuardsPlugin: FastifyPluginAsync = fp(
         .select({ userId: userRoles.userId })
         .from(userRoles)
         .where(
-          and(
-            eq(userRoles.userId, authenticated.user.id),
-            eq(userRoles.roleId, ADMIN_ROLE_ID),
-          ),
+          and(eq(userRoles.userId, authenticated.user.id), eq(userRoles.roleId, ADMIN_ROLE_ID)),
         )
         .limit(1);
 
