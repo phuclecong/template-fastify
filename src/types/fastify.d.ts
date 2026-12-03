@@ -6,6 +6,7 @@ import type { AccessTokenClaims } from '../lib/auth-tokens.js';
 import type { GoogleTokenVerifier } from '../lib/google-verifier.js';
 import type { Mailer } from '../lib/mailer.js';
 import type { SlidingWindowRateLimiter } from '../lib/rate-limit.js';
+import type { AppMetrics } from '../observability/metrics.js';
 import type { UserRow } from '../lib/user-serializer.js';
 
 declare module 'fastify' {
@@ -29,6 +30,8 @@ declare module 'fastify' {
     authRateLimiter: SlidingWindowRateLimiter;
     /** Per-IP, per-endpoint auth rate-limit guard. */
     authRateLimit: preHandlerHookHandler;
+    /** Prometheus instrumentation; null when `METRICS_ENABLED` is off. */
+    metrics: AppMetrics | null;
   }
 
   interface FastifyRequest {

@@ -42,13 +42,79 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173","http://localhost:5174"]}
       JWT_SECRET: ${JWT_SECRET:-change-me-before-deploying}
       DOCS_ENABLED: ${DOCS_ENABLED:-true}
-      METRICS_ENABLED: ${METRICS_ENABLED:-false}
+      # The container exposes /metrics by default so the optional Prometheus
+      # profile can scrape it. Set METRICS_ENABLED=false to opt out.
+      METRICS_ENABLED: ${METRICS_ENABLED:-true}
+      # Unset means tracing is disabled. With the observability profile:
+      #   OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 docker compose --profile observability up
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # Optional root trace sampling ratio (e.g. 0.1). Empty keeps the default.
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-}
     ports:
       - '${APP_PORT:-8000}:8000'
     restart: unless-stopped
 
+  # --- Optional observability stack -----------------------------------------
+  # `docker compose --profile observability up` adds these services. The app
+  # and db above start normally without the profile.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.0
+    profiles: ['observability']
+    command: ['--config=/etc/otel/config.yaml']
+    volumes:
+      - ./observability/otel-collector-config.yaml:/etc/otel/config.yaml:ro
+    ports:
+      - '${OTEL_GRPC_PORT:-4317}:4317'
+      - '${OTEL_HTTP_PORT:-4318}:4318'
+    depends_on:
+      - tempo
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: ['observability']
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - '${PROMETHEUS_PORT:-9090}:9090'
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  tempo:
+    image: grafana/tempo:2.7.0
+    profiles: ['observability']
+    command: ['-config.file=/etc/tempo.yaml']
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo_data:/var/tempo
+    ports:
+      - '${TEMPO_PORT:-3200}:3200'
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.5.0
+    profiles: ['observability']
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: 'true'
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - '${GRAFANA_PORT:-3000}:3000'
+    depends_on:
+      - prometheus
+      - tempo
+    restart: unless-stopped
+
 volumes:
   pgdata:
-
-# The observability profile (OTel Collector, Prometheus, Grafana/Tempo) is
-# added by the observability ticket. The app above runs without it.
+  prometheus_data:
+  tempo_data:
+  grafana_data:
