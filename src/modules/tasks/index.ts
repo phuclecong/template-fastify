@@ -9,11 +9,16 @@ import { stampCreation } from '../../lib/audit.js';
 import { authenticatedUser } from '../../lib/auth-guards.js';
 import { ERROR_CODES, ProblemDetailError } from '../../lib/errors.js';
 import { serializeTask, taskResponseSchema } from '../../lib/task-serializer.js';
+import {
+  ASSIGNEE_NOT_FOUND_DETAIL,
+  buildTaskMatchQuery,
+  findTaskPage,
+  taskListQuerySchema,
+} from './query.js';
 import { createTaskBodySchema, taskIdParamsSchema } from './schemas.js';
 
 const TASK_NOT_FOUND_DETAIL = 'No task exists with this id.';
 const BORN_DONE_DETAIL = 'A task cannot be created with status done.';
-const ASSIGNEE_NOT_FOUND_DETAIL = 'No user exists with the given assigneeId.';
 
 /** Reject an assignee that is unknown or Deleted with 400 `validation_error`. */
 async function requireLiveAssignee(db: DbClient, assigneeId: string): Promise<void> {
@@ -34,6 +39,31 @@ async function requireLiveAssignee(db: DbClient, assigneeId: string): Promise<vo
  * List/filter/sort, update/delete, bulk, import, and export are later tickets.
  */
 export const tasksModule: FastifyPluginAsyncZod = async (app) => {
+  app.get(
+    '',
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'List tasks',
+        querystring: taskListQuerySchema,
+        response: { 200: taskResponseSchema.array() },
+      },
+      config: { operationId: 'listTasks' },
+      preHandler: app.requireAuth,
+    },
+    async (request, reply) => {
+      const query = request.query;
+      const match = await buildTaskMatchQuery(app, query);
+      const rows = await findTaskPage(app, match, {
+        start: query._start,
+        end: query._end,
+      });
+
+      reply.header('x-total-count', String(match.total));
+      return rows.map(serializeTask);
+    },
+  );
+
   app.post(
     '/',
     {
