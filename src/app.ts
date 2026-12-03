@@ -16,6 +16,7 @@ import {
 import type { Config } from './config/index.js';
 import { createDbClient } from './db/client.js';
 import { authGuardsPlugin } from './lib/auth-guards.js';
+import { createGoogleVerifier } from './lib/google-verifier.js';
 import { authModule } from './modules/auth/index.js';
 import { dashboardModule } from './modules/dashboard/index.js';
 import { eventsModule } from './modules/events/index.js';
@@ -95,6 +96,7 @@ function loggerOptions(config: Config): FastifyServerOptions['logger'] {
         '*.newPassword',
         '*.refreshToken',
         '*.resetToken',
+        '*.idToken',
       ],
       censor: '[REDACTED]',
     },
@@ -148,6 +150,8 @@ export async function buildApp(options: BuildAppOptions): Promise<AppInstance> {
 
   app.decorate('config', config);
   app.decorate('db', db);
+  // The verifier's JWKS cache is process-wide, so build it once at startup.
+  app.decorate('googleVerifier', createGoogleVerifier(config));
 
   const routes: RegisteredRoute[] = [];
   routeTables.set(app, routes);
