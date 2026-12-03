@@ -215,8 +215,6 @@ healthchecks `GET /api/v1/health`.
 
 Deployment guidance — reverse-proxy SSE settings, migrations, rollback, and the
 single-replica constraints — is in [docs/deploy/docker.md](docs/deploy/docker.md).
-The old serverless instructions are retained only as clearly marked history in
-[docs/deploy/vercel-fastapi-historical.md](docs/deploy/vercel-fastapi-historical.md).
 
 ### Observability profile
 

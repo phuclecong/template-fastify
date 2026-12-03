@@ -4,8 +4,6 @@ coverage
 .git
 .vercel
 .venv
-__pycache__
-*.pyc
 *.db
 *.sqlite
 *.sqlite3
@@ -14,6 +12,5 @@ __pycache__
 !.env.example
 tests
 docs
-migrations
 *.log
 .DS_Store

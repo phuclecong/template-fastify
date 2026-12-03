@@ -2,7 +2,7 @@
 
 ### Issue tracker
 
-Issues and specs live as GitHub issues in `phuclecong/template-fastapi`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues and specs live as GitHub issues in `phuclecong/template-fastify`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
