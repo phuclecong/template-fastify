@@ -224,7 +224,7 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
   );
 
   app.post(
-    '/',
+    '',
     {
       schema: {
         tags: ['tasks'],

@@ -32,6 +32,11 @@ function operationKey(method: string, path: string): string {
 describe('contract operation coverage', () => {
   const getApp = useTestApp();
 
+  it('has an empty allowlist and exactly 30 contract operations', async () => {
+    expect(loadAllowlist()).toEqual([]);
+    expect(await contractOperations()).toHaveLength(30);
+  });
+
   it('allowlists only real contract operations', async () => {
     const operations = await contractOperations();
     const contractKeys = new Set(
