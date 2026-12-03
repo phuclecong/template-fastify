@@ -495,11 +495,16 @@ describe('DELETE /api/v1/tasks/{id}', () => {
     });
     const patched = await patchTask(app, member.token, task.id, { title: 'Nope' });
     const repeat = await deleteTask(app, member.token, task.id);
+    const listed = await api(app).get(TASKS_URL, { headers: auth(member.token) });
 
     for (const after of [fetched, patched, repeat]) {
       expect(after.statusCode).toBe(404);
       expect(after.json().code).toBe('not_found');
     }
+    // A Deleted Task disappears from reads and lists, including the total.
+    expect(listed.statusCode).toBe(200);
+    expect(listed.headers['x-total-count']).toBe('0');
+    expect(listed.json()).toEqual([]);
   });
 
   it('forbids another Member from deleting the task', async () => {
