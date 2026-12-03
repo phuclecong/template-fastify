@@ -16,6 +16,8 @@ export interface CreateDbClientOptions {
   max?: number;
   /** Isolated schema used by tests; production leaves this undefined. */
   schema?: string;
+  /** Bound on acquiring a connection so readiness probes fail promptly. */
+  connectionTimeoutMillis?: number;
 }
 
 const SAFE_SCHEMA = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -34,6 +36,7 @@ export function createDbClient(options: CreateDbClientOptions): DbClient {
   const pool = new Pool({
     connectionString: options.connectionString,
     max: options.max,
+    connectionTimeoutMillis: options.connectionTimeoutMillis ?? 5_000,
     options: options.schema === undefined ? undefined : `-c search_path=${options.schema},public`,
   });
 

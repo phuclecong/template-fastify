@@ -21,7 +21,7 @@ describe('per-worker database harness', () => {
     expect(await listTables(db.pool, schema)).toContain('__drizzle_migrations');
   });
 
-  it('db:baseline is a no-op when no migrations exist yet', async () => {
+  it('db:baseline records nothing when migrations are already applied', async () => {
     const { db, schema } = getApp();
 
     await expect(baselineDatabase(db, { migrationsSchema: schema })).resolves.toBe(0);
