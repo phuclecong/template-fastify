@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 
 import type { AppInstance } from '../../src/app.js';
 import type { DbClient } from '../../src/db/client.js';
-import { userRoles, users } from '../../src/db/schema/index.js';
+import {
+  ADMIN_ROLE_ID,
+  MEMBER_ROLE_ID,
+  userRoles,
+  users,
+} from '../../src/db/schema/index.js';
 import { hashPassword } from '../../src/lib/password.js';
 import { api } from './request.js';
 
@@ -21,6 +26,52 @@ export interface SeedUserOptions {
   password?: string;
 }
 
+export interface CreateUserOptions extends SeedUserOptions {
+  /** Roles to link; `null` entries are skipped (mirrors the Python helper). */
+  roleIds?: Array<string | null>;
+  /** Fixed creation instant, used by createdAt sort tests. */
+  createdAt?: Date;
+  deleted?: boolean;
+}
+
+/**
+ * Insert a User directly with an explicit Role set.
+ *
+ * This bypasses `stamp_creation`, so audit actors stay null exactly as the
+ * reference helpers produce. It is the only way to seed an Administrator or a
+ * Deleted row because both have no HTTP birth path.
+ */
+export async function createUser(
+  db: DbClient,
+  options: CreateUserOptions = {},
+): Promise<string> {
+  const id = options.id ?? randomUUID();
+  const hashedPassword = await hashPassword(options.password ?? PASSWORD);
+  const now = options.createdAt ?? new Date();
+  const roleIds = options.roleIds ?? [MEMBER_ROLE_ID];
+
+  await db.orm.transaction(async (tx) => {
+    await tx.insert(users).values({
+      id,
+      name: options.name ?? 'Ada Lovelace',
+      email: (options.email ?? 'ada@example.com').trim().toLowerCase(),
+      hashedPassword,
+      passwordVersion: 0,
+      createdAt: now,
+      updatedAt: now,
+      ...(options.deleted === true ? { deletedAt: now } : {}),
+    });
+    const links = roleIds
+      .filter((roleId): roleId is string => roleId !== null)
+      .map((roleId) => ({ userId: id, roleId }));
+    if (links.length > 0) {
+      await tx.insert(userRoles).values(links);
+    }
+  });
+
+  return id;
+}
+
 /**
  * Insert an Administrator directly.
  *
@@ -29,12 +80,12 @@ export interface SeedUserOptions {
  * actors stay null exactly as the reference helpers produce.
  */
 export async function createAdmin(db: DbClient, options: SeedUserOptions = {}): Promise<string> {
-  return insertUser(db, {
+  return createUser(db, {
     name: options.name ?? 'Admin',
     email: options.email ?? 'admin@example.com',
     id: options.id ?? randomUUID(),
     password: options.password ?? PASSWORD,
-    roleId: 'rol_admin',
+    roleIds: [ADMIN_ROLE_ID],
   });
 }
 
@@ -45,13 +96,7 @@ export async function createAdmin(db: DbClient, options: SeedUserOptions = {}): 
  */
 export async function adminToken(app: AppInstance, db: DbClient): Promise<string> {
   await createAdmin(db);
-  const response = await api(app).post('/api/v1/auth/login', {
-    payload: { email: 'admin@example.com', password: PASSWORD },
-  });
-  if (response.statusCode !== 200) {
-    throw new Error(`Admin login failed with ${response.statusCode}: ${response.body}`);
-  }
-  return response.json().accessToken;
+  return tokenFor(app, 'admin@example.com');
 }
 
 /** Register a Member and return its access token. */
@@ -65,47 +110,28 @@ export async function memberToken(app: AppInstance, email = 'ada@example.com'): 
   return response.json().accessToken;
 }
 
+/** Log in an existing User and return its access token. */
+export async function tokenFor(app: AppInstance, email: string): Promise<string> {
+  const response = await api(app).post('/api/v1/auth/login', {
+    payload: { email, password: PASSWORD },
+  });
+  if (response.statusCode !== 200) {
+    throw new Error(`Login failed with ${response.statusCode}: ${response.body}`);
+  }
+  return response.json().accessToken;
+}
+
 /** Insert a soft-deleted Member directly (soft deletion over HTTP is a later ticket). */
 export async function createDeletedUser(
   db: DbClient,
   options: SeedUserOptions = {},
 ): Promise<string> {
-  return insertUser(db, {
+  return createUser(db, {
     name: options.name ?? 'Deleted User',
     email: options.email ?? 'deleted@example.com',
     id: options.id ?? 'user-deleted',
     password: options.password ?? PASSWORD,
-    roleId: 'rol_member',
+    roleIds: [MEMBER_ROLE_ID],
     deleted: true,
   });
-}
-
-interface InsertUserOptions {
-  name: string;
-  email: string;
-  id: string;
-  password: string;
-  roleId: string;
-  deleted?: boolean;
-}
-
-async function insertUser(db: DbClient, options: InsertUserOptions): Promise<string> {
-  const hashedPassword = await hashPassword(options.password);
-  const now = new Date();
-
-  await db.orm.transaction(async (tx) => {
-    await tx.insert(users).values({
-      id: options.id,
-      name: options.name,
-      email: options.email.trim().toLowerCase(),
-      hashedPassword,
-      passwordVersion: 0,
-      createdAt: now,
-      updatedAt: now,
-      ...(options.deleted === true ? { deletedAt: now } : {}),
-    });
-    await tx.insert(userRoles).values({ userId: options.id, roleId: options.roleId });
-  });
-
-  return options.id;
 }
