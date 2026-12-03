@@ -1,0 +1,129 @@
+name: template-fastify
+
+services:
+  db:
+    image: postgres:18-bookworm
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-template}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-template}
+      POSTGRES_DB: ${POSTGRES_DB:-template_fastify}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U ${POSTGRES_USER:-template} -d ${POSTGRES_DB:-template_fastify}',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      args:
+        NODE_VERSION: '24'
+        PNPM_VERSION: '11.10.0'
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8000
+      API_PREFIX: /api/v1
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-template}:${POSTGRES_PASSWORD:-template}@db:5432/${POSTGRES_DB:-template_fastify}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173","http://localhost:5174"]}
+      JWT_SECRET: ${JWT_SECRET:-change-me-before-deploying}
+      # Applied by the entrypoint before the server listens; set ADMIN_EMAIL and
+      # ADMIN_PASSWORD together to create the first Administrator.
+      ADMIN_NAME: ${ADMIN_NAME:-Admin}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # The entrypoint migrates and seeds under an advisory lock before listen.
+      # Set to false only when running those jobs out of band.
+      STARTUP_MIGRATIONS_ENABLED: ${STARTUP_MIGRATIONS_ENABLED:-true}
+      DOCS_ENABLED: ${DOCS_ENABLED:-true}
+      # /metrics is internal and off by default. Set METRICS_ENABLED=true when a
+      # scraper (for example the observability profile) reaches it internally.
+      METRICS_ENABLED: ${METRICS_ENABLED:-false}
+      # Unset means tracing is disabled. With the observability profile:
+      #   OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 docker compose --profile observability up
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # Optional root trace sampling ratio (e.g. 0.1). Empty keeps the default.
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-}
+    ports:
+      - '${APP_PORT:-8000}:8000'
+    restart: unless-stopped
+
+  # --- Optional observability stack -----------------------------------------
+  # `METRICS_ENABLED=true docker compose --profile observability up` adds these
+  # services (Prometheus needs the app's internal /metrics). The app and db
+  # above start normally without the profile.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.0
+    profiles: ['observability']
+    command: ['--config=/etc/otel/config.yaml']
+    volumes:
+      - ./observability/otel-collector-config.yaml:/etc/otel/config.yaml:ro
+    ports:
+      - '${OTEL_GRPC_PORT:-4317}:4317'
+      - '${OTEL_HTTP_PORT:-4318}:4318'
+    depends_on:
+      - tempo
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: ['observability']
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - '${PROMETHEUS_PORT:-9090}:9090'
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  tempo:
+    image: grafana/tempo:2.7.0
+    profiles: ['observability']
+    command: ['-config.file=/etc/tempo.yaml']
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo_data:/var/tempo
+    ports:
+      - '${TEMPO_PORT:-3200}:3200'
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.5.0
+    profiles: ['observability']
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: 'true'
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - '${GRAFANA_PORT:-3000}:3000'
+    depends_on:
+      - prometheus
+      - tempo
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  prometheus_data:
+  tempo_data:
+  grafana_data:

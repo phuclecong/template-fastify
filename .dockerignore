@@ -1,0 +1,16 @@
+node_modules
+dist
+coverage
+.git
+.vercel
+.venv
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+!.env.example
+tests
+docs
+*.log
+.DS_Store
