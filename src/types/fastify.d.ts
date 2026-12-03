@@ -3,6 +3,7 @@ import type { preHandlerHookHandler } from 'fastify';
 import type { Config } from '../config/index.js';
 import type { DbClient } from '../db/client.js';
 import type { AccessTokenClaims } from '../lib/auth-tokens.js';
+import type { GoogleTokenVerifier } from '../lib/google-verifier.js';
 import type { Mailer } from '../lib/mailer.js';
 import type { SlidingWindowRateLimiter } from '../lib/rate-limit.js';
 import type { UserRow } from '../lib/user-serializer.js';
@@ -18,6 +19,8 @@ declare module 'fastify' {
     db: DbClient;
     /** Reset-token delivery adapter; tests install a recording double. */
     mailer: Mailer;
+    /** Google ID-token verifier; tests install a stub double. */
+    googleVerifier: GoogleTokenVerifier;
     /** Resolve the live bearer-token User or throw 401. */
     requireAuth: preHandlerHookHandler;
     /** `requireAuth` plus the Administrator System Role link, else 403. */
