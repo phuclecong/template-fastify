@@ -24,10 +24,7 @@ export interface CreateAccessTokenOptions {
 }
 
 /** Mint an HS256 access token carrying the user id, session id, and version. */
-export function createAccessToken(
-  app: AppInstance,
-  options: CreateAccessTokenOptions,
-): string {
+export function createAccessToken(app: AppInstance, options: CreateAccessTokenOptions): string {
   return app.jwt.sign(
     { sub: options.sub, sid: options.sessionId, pv: options.passwordVersion },
     { expiresIn: app.config.accessTokenExpireMinutes * 60 },
@@ -36,6 +33,11 @@ export function createAccessToken(
 
 /** Generate an opaque, URL-safe refresh token (43 characters). */
 export function generateRefreshToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+/** Generate an opaque, URL-safe Reset token (43 characters). */
+export function generateResetToken(): string {
   return randomBytes(32).toString('base64url');
 }
 
