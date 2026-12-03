@@ -1,1 +1,0 @@
-"""Template Dashboard API."""

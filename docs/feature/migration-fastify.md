@@ -156,8 +156,8 @@ phase 6.
 - Back up production, deploy the Fastify image, keep the last FastAPI image tag
   for rollback, verify `/health`, `/ready`, `/docs`, and the frontend.
 - After the verification window, delete the Python implementation and update
-  README, deployment docs, and the issue-tracker repository name (currently
-  `template-fastapi` in `AGENTS.md`).
+  README, deployment docs, and the issue-tracker repository name in
+  `AGENTS.md`.
 - **Gate**: empty contract allowlist; all ported tests green against the clone;
   frontend works unchanged; rollback path exercised.
 

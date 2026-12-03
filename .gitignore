@@ -1,9 +1,4 @@
-# Byte-compiled / cache
-__pycache__/
-*.py[cod]
-*.egg-info/
-
-# Virtual environments
+# Virtual environments (local remnants; no Python sources remain)
 .venv/
 venv/
 
@@ -14,13 +9,6 @@ venv/
 *.db
 *.sqlite
 *.sqlite3
-
-# Tooling caches
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-htmlcov/
 
 # Build artifacts
 build/

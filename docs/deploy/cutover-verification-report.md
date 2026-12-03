@@ -1,5 +1,10 @@
 # Cutover verification report (local)
 
+> **Historical record.** The Python implementation and the cutover scripts were
+> removed in [#22](https://github.com/phuclecong/template-fastify/issues/22).
+> This report is retained only as evidence from the verification window; the
+> commands and script paths below no longer exist in the working tree.
+
 Ticket: [#20 Cutover verification](https://github.com/phuclecong/template-fastify/issues/20).
 Scope: local-only, production-like verification. No Supabase, remote database,
 deployment, or production data was read or contacted. `docs/openapi.yaml` was
