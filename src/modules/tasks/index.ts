@@ -19,6 +19,7 @@ import {
 } from '../../lib/task-serializer.js';
 import { toIsoInstant } from '../../lib/time.js';
 import { publishTaskEvent } from '../events/bus.js';
+import { importTasksModule } from './import.js';
 import {
   ASSIGNEE_NOT_FOUND_DETAIL,
   buildTaskMatchQuery,
@@ -166,12 +167,14 @@ function applyStatusTransition(
 }
 
 /**
- * Tasks module: list, create, read, update (with the status machine), delete, and
- * streamed CSV export.
- *
- * Bulk and import are later tickets.
+ * Tasks module: list, create, read, update (with the status machine), delete,
+ * streamed CSV export, bulk update, and Administrator CSV import.
  */
 export const tasksModule: FastifyPluginAsyncZod = async (app) => {
+  // Import lives in its own encapsulated scope so its raw-body limit and
+  // malformed-JSON handling do not affect the other Task routes.
+  await app.register(importTasksModule);
+
   app.get(
     '',
     {

@@ -638,9 +638,134 @@ describe('GET /api/v1/tasks/export', () => {
     expect(byTitle['Done task']?.dueDate).toBe('2026-07-01T09:00:00Z');
   });
 
-  // The apply half of the reference round-trip test lives with the import endpoint
-  // (ticket #17).
-  it.todo('re-imports an unchanged export as updates (needs POST /tasks/import)');
+  it('round-trips export, edits, and import without transforming the columns', async () => {
+    const { app, db } = getApp();
+    const { token: memberToken, userId: memberId } = await registerUser(app);
+    const admin = await adminToken(app, db);
+
+    await createTask(app, memberToken, {
+      title: 'Comma, "quote"',
+      description: 'multi\nline',
+      status: 'in-progress',
+      priority: 'high',
+      assigneeId: memberId,
+      dueDate: '2026-06-15T12:00:00Z',
+    });
+    const doneId = await seedTask(db, {
+      title: 'Done task',
+      description: 'done\r\nbody',
+      status: 'done',
+      priority: 'low',
+      assigneeId: memberId,
+      dueDate: new Date(Date.UTC(2026, 6, 1, 9)),
+    });
+    const blockedId = await seedTask(db, {
+      title: 'Blocked task',
+      status: 'blocked',
+      priority: 'medium',
+      dueDate: new Date(Date.UTC(2026, 7, 1, 9)),
+    });
+
+    const exported = await api(app).get(EXPORT_URL, { headers: auth(memberToken) });
+    expect(exported.statusCode).toBe(200);
+    const rows = parseCsv(exported.body);
+    const header = rows[0] ?? [];
+    const data = rows.slice(1);
+    expect(header).toEqual(HEADER);
+
+    // Build raw import rows keyed by the CSV header so `dueDate` survives; a
+    // schema round trip would rename it to `due_date` and the server would ignore it.
+    const importRows = data.map((values, index) => {
+      const row: Record<string, string | number> = { line: index + 2 };
+      header.forEach((name, column) => {
+        row[name] = values[column] ?? '';
+      });
+      return row;
+    });
+    const byTitle = Object.fromEntries(importRows.map((row) => [String(row.title), row])) as Record<
+      string,
+      Record<string, string | number>
+    >;
+    const originalIds = Object.fromEntries(
+      importRows.map((row) => [String(row.title), row.id]),
+    ) as Record<string, string>;
+    expect(new Set(Object.keys(byTitle))).toEqual(
+      new Set(['Comma, "quote"', 'Done task', 'Blocked task']),
+    );
+
+    // Edit values a client would naturally change before applying.
+    const doneRow = byTitle['Done task'];
+    const blockedRow = byTitle['Blocked task'];
+    const commaRow = byTitle['Comma, "quote"'];
+    if (doneRow === undefined || blockedRow === undefined || commaRow === undefined) {
+      throw new Error('Expected all three exported tasks in the import rows');
+    }
+    doneRow.description = 'edited description';
+    doneRow.dueDate = '2027-01-02T03:04:05Z';
+    blockedRow.dueDate = '2027-02-03T04:05:06Z';
+    commaRow.title = 'Renamed, "quoted"';
+
+    const preview = await api(app).post('/api/v1/tasks/import', {
+      headers: auth(admin),
+      payload: { dryRun: true, rows: importRows },
+    });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json().summary).toEqual({
+      create: 0,
+      update: importRows.length,
+      invalid: 0,
+    });
+
+    const applied = await api(app).post('/api/v1/tasks/import', {
+      headers: auth(admin),
+      payload: { dryRun: false, rows: importRows },
+    });
+    expect(applied.statusCode).toBe(200);
+    expect(applied.json().summary).toEqual({
+      created: 0,
+      updated: importRows.length,
+      failed: 0,
+    });
+
+    // Re-exporting shows the edits while every other column and both non-todo
+    // statuses survive (ids prove each row updated the same Task).
+    const reExported = await api(app).get(EXPORT_URL, { headers: auth(memberToken) });
+    expect(reExported.statusCode).toBe(200);
+    const records = Object.fromEntries(
+      csvRecords(reExported.body).map((record) => [record.title, record]),
+    ) as Record<string, Record<string, string>>;
+
+    expect(new Set(Object.keys(records))).toEqual(
+      new Set(['Renamed, "quoted"', 'Done task', 'Blocked task']),
+    );
+    expect(records['Renamed, "quoted"']).toEqual({
+      id: originalIds['Comma, "quote"'],
+      title: 'Renamed, "quoted"',
+      description: 'multi\nline',
+      status: 'in-progress',
+      priority: 'high',
+      assignee: 'ada@example.com',
+      dueDate: '2026-06-15T12:00:00Z',
+    });
+    expect(records['Done task']).toEqual({
+      id: doneId,
+      title: 'Done task',
+      description: 'edited description',
+      status: 'done',
+      priority: 'low',
+      assignee: 'ada@example.com',
+      dueDate: '2027-01-02T03:04:05Z',
+    });
+    expect(records['Blocked task']).toEqual({
+      id: blockedId,
+      title: 'Blocked task',
+      description: '',
+      status: 'blocked',
+      priority: 'medium',
+      assignee: '',
+      dueDate: '2027-02-03T04:05:06Z',
+    });
+  });
 
   it('publishes no events because export is read-only', async () => {
     const app = getApp().app;
