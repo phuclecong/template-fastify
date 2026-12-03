@@ -3,22 +3,29 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 
+import type { AppInstance } from '../../app.js';
 import type { DbClient } from '../../db/client.js';
-import { tasks, users } from '../../db/schema/index.js';
-import { stampCreation } from '../../lib/audit.js';
-import { authenticatedUser } from '../../lib/auth-guards.js';
+import { ADMIN_ROLE_ID, tasks, userRoles, users } from '../../db/schema/index.js';
+import { markDeleted, stampCreation, touch } from '../../lib/audit.js';
+import { authenticatedUser, FORBIDDEN_DETAIL } from '../../lib/auth-guards.js';
 import { ERROR_CODES, ProblemDetailError } from '../../lib/errors.js';
-import { serializeTask, taskResponseSchema } from '../../lib/task-serializer.js';
+import {
+  serializeTask,
+  type TaskRow,
+  type TaskStatus,
+  taskResponseSchema,
+} from '../../lib/task-serializer.js';
 import {
   ASSIGNEE_NOT_FOUND_DETAIL,
   buildTaskMatchQuery,
   findTaskPage,
   taskListQuerySchema,
 } from './query.js';
-import { createTaskBodySchema, taskIdParamsSchema } from './schemas.js';
+import { createTaskBodySchema, taskIdParamsSchema, updateTaskBodySchema } from './schemas.js';
 
 const TASK_NOT_FOUND_DETAIL = 'No task exists with this id.';
 const BORN_DONE_DETAIL = 'A task cannot be created with status done.';
+const INVALID_STATUS_TRANSITION_DETAIL = 'Invalid status transition.';
 
 /** Reject an assignee that is unknown or Deleted with 400 `validation_error`. */
 async function requireLiveAssignee(db: DbClient, assigneeId: string): Promise<void> {
@@ -33,10 +40,100 @@ async function requireLiveAssignee(db: DbClient, assigneeId: string): Promise<vo
   }
 }
 
+function taskNotFound(): ProblemDetailError {
+  return new ProblemDetailError(404, ERROR_CODES.notFound, TASK_NOT_FOUND_DETAIL);
+}
+
+/** Look up a live Task; a soft-deleted row is treated as absent. */
+async function findLiveTask(app: AppInstance, id: string): Promise<TaskRow | undefined> {
+  const [task] = await app.db.orm
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.id, id), isNull(tasks.deletedAt)))
+    .limit(1);
+  return task;
+}
+
+async function isAdministrator(app: AppInstance, userId: string): Promise<boolean> {
+  const [link] = await app.db.orm
+    .select({ userId: userRoles.userId })
+    .from(userRoles)
+    .where(and(eq(userRoles.userId, userId), eq(userRoles.roleId, ADMIN_ROLE_ID)))
+    .limit(1);
+  return link !== undefined;
+}
+
 /**
- * Tasks module (phase 1): create and single-task read.
+ * Enforce "the Assignee or an Administrator" for a mutation.
  *
- * List/filter/sort, update/delete, bulk, import, and export are later tickets.
+ * Runs after the live lookup (404) and before any body semantics, so a Member
+ * can neither mutate nor acquire a Task they do not already own. An unassigned
+ * Task is mutable only by an Administrator.
+ */
+async function ensureAssigneeOrAdmin(
+  app: AppInstance,
+  task: TaskRow,
+  callerId: string,
+): Promise<void> {
+  if (task.assigneeId === callerId) {
+    return;
+  }
+  if (await isAdministrator(app, callerId)) {
+    return;
+  }
+  throw new ProblemDetailError(403, ERROR_CODES.forbidden, FORBIDDEN_DETAIL);
+}
+
+function invalidStatusTransition(): ProblemDetailError {
+  return new ProblemDetailError(400, ERROR_CODES.validationError, INVALID_STATUS_TRANSITION_DETAIL);
+}
+
+/**
+ * Move a Task to `next` under the status machine.
+ *
+ * Forward path is `todo -> in-progress -> done`; `blocked` is a pause entered
+ * from `todo`/`in-progress` that records the prior state and, on unblock,
+ * restores it regardless of the requested target. `done` is terminal.
+ */
+function applyStatusTransition(
+  task: TaskRow,
+  next: TaskStatus,
+): { status: string; previousStatus: string | null } {
+  const current = task.status;
+
+  if (next === current) {
+    return { status: task.status, previousStatus: task.previousStatus };
+  }
+
+  if (next === 'blocked') {
+    if (current === 'todo' || current === 'in-progress') {
+      return { status: 'blocked', previousStatus: current };
+    }
+    throw invalidStatusTransition();
+  }
+
+  if (current === 'blocked') {
+    // Unblocking returns to the prior state; done is never reachable from blocked.
+    if (next === 'done' || task.previousStatus === null) {
+      throw invalidStatusTransition();
+    }
+    return { status: task.previousStatus, previousStatus: null };
+  }
+
+  if (current === 'todo' && next === 'in-progress') {
+    return { status: 'in-progress', previousStatus: task.previousStatus };
+  }
+  if (current === 'in-progress' && next === 'done') {
+    return { status: 'done', previousStatus: task.previousStatus };
+  }
+
+  throw invalidStatusTransition();
+}
+
+/**
+ * Tasks module: list, create, read, update (with the status machine), and delete.
+ *
+ * Bulk, import, and export are later tickets.
  */
 export const tasksModule: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -126,17 +223,111 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
       preHandler: app.requireAuth,
     },
     async (request) => {
-      const [task] = await app.db.orm
-        .select()
-        .from(tasks)
-        .where(and(eq(tasks.id, request.params.id), isNull(tasks.deletedAt)))
-        .limit(1);
-
+      const task = await findLiveTask(app, request.params.id);
       if (task === undefined) {
-        throw new ProblemDetailError(404, ERROR_CODES.notFound, TASK_NOT_FOUND_DETAIL);
+        throw taskNotFound();
+      }
+      return serializeTask(task);
+    },
+  );
+
+  app.patch(
+    '/:id',
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Update a task',
+        params: taskIdParamsSchema,
+        body: updateTaskBodySchema,
+        response: { 200: taskResponseSchema },
+      },
+      config: { operationId: 'updateTask' },
+      preHandler: app.requireAuth,
+    },
+    async (request) => {
+      const caller = authenticatedUser(request);
+      const task = await findLiveTask(app, request.params.id);
+      if (task === undefined) {
+        throw taskNotFound();
       }
 
-      return serializeTask(task);
+      // Ownership is checked after the body parses (422) and before any
+      // semantic field processing, so a non-owner gets 403 rather than a
+      // 400 for an unknown assignee and cannot acquire the Task.
+      await ensureAssigneeOrAdmin(app, task, caller.id);
+
+      const body = request.body;
+      const changes: Partial<TaskRow> = {};
+
+      if (Object.hasOwn(body, 'title') && body.title !== undefined) {
+        changes.title = body.title;
+      }
+      if (Object.hasOwn(body, 'description')) {
+        changes.description = body.description ?? null;
+      }
+      if (Object.hasOwn(body, 'priority')) {
+        changes.priority = body.priority ?? null;
+      }
+      if (Object.hasOwn(body, 'dueDate')) {
+        changes.dueDate = body.dueDate ?? null;
+      }
+      if (Object.hasOwn(body, 'assigneeId')) {
+        if (body.assigneeId !== null && body.assigneeId !== undefined) {
+          await requireLiveAssignee(app.db, body.assigneeId);
+        }
+        changes.assigneeId = body.assigneeId ?? null;
+      }
+      if (Object.hasOwn(body, 'status') && body.status !== undefined) {
+        const transitioned = applyStatusTransition(task, body.status);
+        changes.status = transitioned.status;
+        changes.previousStatus = transitioned.previousStatus;
+      }
+
+      // An empty (or all-unknown) body is a 200 no-op that must not bump the
+      // audit pair; any recognized field, even a same-value one, does.
+      if (Object.keys(body).length === 0) {
+        return serializeTask(task);
+      }
+
+      const now = new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1));
+      Object.assign(changes, touch(caller.id, now));
+
+      const [updated] = await app.db.orm
+        .update(tasks)
+        .set(changes)
+        .where(eq(tasks.id, task.id))
+        .returning();
+      if (updated === undefined) {
+        throw taskNotFound();
+      }
+      return serializeTask(updated);
+    },
+  );
+
+  app.delete(
+    '/:id',
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Delete a task',
+        params: taskIdParamsSchema,
+      },
+      config: { operationId: 'deleteTask' },
+      preHandler: app.requireAuth,
+    },
+    async (request, reply) => {
+      const caller = authenticatedUser(request);
+      const task = await findLiveTask(app, request.params.id);
+      if (task === undefined) {
+        throw taskNotFound();
+      }
+
+      await ensureAssigneeOrAdmin(app, task, caller.id);
+
+      const now = new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1));
+      await app.db.orm.update(tasks).set(markDeleted(caller.id, now)).where(eq(tasks.id, task.id));
+
+      return reply.code(204).send();
     },
   );
 };
