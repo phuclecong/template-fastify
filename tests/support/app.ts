@@ -4,6 +4,7 @@ import { buildApp, type AppInstance } from '../../src/app.js';
 import { loadConfig, type Config } from '../../src/config/index.js';
 import type { DbClient } from '../../src/db/client.js';
 import { runMigrations } from '../../src/db/migrate.js';
+import { seedSystemRoles } from '../../src/db/seed.js';
 import {
   dropTestSchema,
   ensureTestSchema,
@@ -23,6 +24,11 @@ export interface TestAppContext {
 export interface BuildTestAppOptions {
   /** Extra environment overrides; database test settings always win. */
   env?: NodeJS.ProcessEnv;
+  /**
+   * Re-seed the two System Roles after each truncate. Auth and profile tests
+   * need them because registration assigns `rol_member`.
+   */
+  seedRoles?: boolean;
 }
 
 /**
@@ -67,16 +73,22 @@ export async function buildTestApp(options: BuildTestAppOptions = {}): Promise<T
  *   const getApp = useTestApp();
  *   it('...', async () => { await getApp().app.inject(...) });
  */
-export function useTestApp(): () => TestAppContext {
+export function useTestApp(options: BuildTestAppOptions = {}): () => TestAppContext {
   let context: TestAppContext | undefined;
 
   beforeAll(async () => {
-    context = await buildTestApp();
+    context = await buildTestApp(options);
   });
 
   beforeEach(async () => {
     if (context !== undefined) {
       await context.truncate();
+      if (options.seedRoles === true) {
+        await seedSystemRoles(context.db);
+      }
+      // Auth rate limiting is process-wide in the reference; reset it so tests
+      // (and separate cases in one file) start from a clean budget.
+      context.app.authRateLimiter.reset();
     }
   });
 

@@ -15,6 +15,7 @@ import {
 
 import type { Config } from './config/index.js';
 import { createDbClient } from './db/client.js';
+import { authGuardsPlugin } from './lib/auth-guards.js';
 import { authModule } from './modules/auth/index.js';
 import { dashboardModule } from './modules/dashboard/index.js';
 import { eventsModule } from './modules/events/index.js';
@@ -23,6 +24,7 @@ import { passwordModule } from './modules/password/index.js';
 import { rolesModule } from './modules/roles/index.js';
 import { tasksModule } from './modules/tasks/index.js';
 import { usersModule } from './modules/users/index.js';
+import { authRateLimitPlugin } from './plugins/auth-rate-limit.js';
 import { corsPlugin } from './plugins/cors.js';
 import { errorHandlerPlugin } from './plugins/error-handler.js';
 import { jwtPlugin } from './plugins/jwt.js';
@@ -170,6 +172,8 @@ export async function buildApp(options: BuildAppOptions): Promise<AppInstance> {
   app.register(errorHandlerPlugin);
   app.register(jwtPlugin);
   app.register(rateLimitPlugin);
+  app.register(authRateLimitPlugin);
+  app.register(authGuardsPlugin);
   app.register(metricsPlugin);
   app.register(tracingPlugin);
 

@@ -1,9 +1,34 @@
+import type { preHandlerHookHandler } from 'fastify';
+
 import type { Config } from '../config/index.js';
 import type { DbClient } from '../db/client.js';
+import type { AccessTokenClaims } from '../lib/auth-tokens.js';
+import type { SlidingWindowRateLimiter } from '../lib/rate-limit.js';
+import type { UserRow } from '../lib/user-serializer.js';
 
 declare module 'fastify' {
+  interface FastifyContextConfig {
+    /** Stable contract operationId, captured by the route-table hook. */
+    operationId?: string;
+  }
+
   interface FastifyInstance {
     config: Config;
     db: DbClient;
+    /** Resolve the live bearer-token User or throw 401. */
+    requireAuth: preHandlerHookHandler;
+    /** `requireAuth` plus the Administrator System Role link, else 403. */
+    requireAdmin: preHandlerHookHandler;
+    /** Process-wide auth rate limiter (tests reset it between cases). */
+    authRateLimiter: SlidingWindowRateLimiter;
+    /** Per-IP, per-endpoint auth rate-limit guard. */
+    authRateLimit: preHandlerHookHandler;
+  }
+
+  interface FastifyRequest {
+    /** Set by the auth guards; null on anonymous routes. */
+    authUser: UserRow | null;
+    /** Verified access-token claims; null on anonymous routes. */
+    authPayload: AccessTokenClaims | null;
   }
 }

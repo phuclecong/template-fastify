@@ -8,6 +8,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Config } from '../config/index.js';
 import { loadConfig } from '../config/index.js';
 import { hashPassword, validatePassword } from '../lib/password.js';
+import { normalizeEmail } from '../lib/text.js';
 import { createDbClient, type DbClient } from './client.js';
 import {
   ADMIN_ROLE_ID,
@@ -47,11 +48,6 @@ export interface SeedResult {
   systemRoles: number;
   administrators: number;
   skippedReason?: string;
-}
-
-/** Lowercase and trim an email for case-insensitive uniqueness. */
-export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
 }
 
 /**
