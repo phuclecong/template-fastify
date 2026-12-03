@@ -1,1 +1,1 @@
-export { healthModule, healthResponseSchema } from './health.routes.js';
+export { healthModule, healthResponseSchema, readyResponseSchema } from './health.routes.js';

@@ -13,10 +13,10 @@ describe('GET /api/v1/health', () => {
     expect(response.json()).toEqual({ status: 'ok' });
   });
 
-  it('does not expose the readiness endpoint (owned by a later ticket)', async () => {
+  it('keeps readiness separate from liveness', async () => {
     const response = await getApp().app.inject({ method: 'GET', url: '/api/v1/ready' });
 
-    expect(response.statusCode).toBe(404);
-    expect(response.json()).toMatchObject({ code: 'not_found' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ status: 'ok', database: 'up' });
   });
 });

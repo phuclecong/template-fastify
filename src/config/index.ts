@@ -13,7 +13,13 @@ const optionalString = z.preprocess(
 );
 
 const optionalEmail = z.preprocess(
-  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  (value) => {
+    if (typeof value !== 'string') {
+      return value;
+    }
+    const trimmed = value.trim();
+    return trimmed === '' ? undefined : trimmed;
+  },
   z.email().optional(),
 );
 

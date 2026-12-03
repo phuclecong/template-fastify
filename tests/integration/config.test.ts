@@ -61,4 +61,10 @@ describe('configuration', () => {
     expect(config.googleClientId).toBeUndefined();
     expect(config.adminEmail).toBeUndefined();
   });
+
+  it('trims a configured admin email before validating it', () => {
+    const config = loadConfig({ ADMIN_EMAIL: '  ADMIN@Example.com ' });
+
+    expect(config.adminEmail).toBe('ADMIN@Example.com');
+  });
 });
