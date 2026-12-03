@@ -21,7 +21,13 @@ import {
   findTaskPage,
   taskListQuerySchema,
 } from './query.js';
-import { createTaskBodySchema, taskIdParamsSchema, updateTaskBodySchema } from './schemas.js';
+import {
+  bulkUpdateTasksBodySchema,
+  bulkUpdateTasksResponseSchema,
+  createTaskBodySchema,
+  taskIdParamsSchema,
+  updateTaskBodySchema,
+} from './schemas.js';
 
 const TASK_NOT_FOUND_DETAIL = 'No task exists with this id.';
 const BORN_DONE_DETAIL = 'A task cannot be created with status done.';
@@ -63,6 +69,15 @@ async function isAdministrator(app: AppInstance, userId: string): Promise<boolea
   return link !== undefined;
 }
 
+/** Return true if `callerId` is the Task's Assignee or an Administrator. */
+async function isAssigneeOrAdmin(
+  app: AppInstance,
+  task: TaskRow,
+  callerId: string,
+): Promise<boolean> {
+  return task.assigneeId === callerId || (await isAdministrator(app, callerId));
+}
+
 /**
  * Enforce "the Assignee or an Administrator" for a mutation.
  *
@@ -75,10 +90,7 @@ async function ensureAssigneeOrAdmin(
   task: TaskRow,
   callerId: string,
 ): Promise<void> {
-  if (task.assigneeId === callerId) {
-    return;
-  }
-  if (await isAdministrator(app, callerId)) {
+  if (await isAssigneeOrAdmin(app, task, callerId)) {
     return;
   }
   throw new ProblemDetailError(403, ERROR_CODES.forbidden, FORBIDDEN_DETAIL);
@@ -207,6 +219,103 @@ export const tasksModule: FastifyPluginAsyncZod = async (app) => {
       }
 
       return reply.code(201).send(serializeTask(created));
+    },
+  );
+
+  app.patch(
+    '/bulk',
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Update several tasks at once',
+        body: bulkUpdateTasksBodySchema,
+        response: { 200: bulkUpdateTasksResponseSchema },
+      },
+      config: { operationId: 'bulkUpdateTasks' },
+      preHandler: app.requireAuth,
+    },
+    async (request) => {
+      const caller = authenticatedUser(request);
+      const body = request.body;
+
+      // Classify each id first: missing/Deleted -> not_found, not the Assignee
+      // or an Administrator -> forbidden. A repeated id is reported once.
+      const failed: Array<{ id: string; reason: string }> = [];
+      const updatable: TaskRow[] = [];
+      const seen = new Set<string>();
+
+      for (const taskId of body.ids) {
+        if (seen.has(taskId)) {
+          continue;
+        }
+        seen.add(taskId);
+
+        const task = await findLiveTask(app, taskId);
+        if (task === undefined) {
+          failed.push({ id: taskId, reason: TASK_NOT_FOUND_DETAIL });
+          continue;
+        }
+        if (!(await isAssigneeOrAdmin(app, task, caller.id))) {
+          failed.push({ id: taskId, reason: FORBIDDEN_DETAIL });
+          continue;
+        }
+        updatable.push(task);
+      }
+
+      // Validate the new Assignee only when it will actually be applied to a
+      // Task the caller can touch. An unknown assignee on only-others' Tasks
+      // therefore yields per-id forbidden failures (200), not a 400.
+      if (
+        Object.hasOwn(body, 'assigneeId') &&
+        body.assigneeId !== null &&
+        body.assigneeId !== undefined &&
+        updatable.length > 0
+      ) {
+        await requireLiveAssignee(app.db, body.assigneeId);
+      }
+
+      let updated = 0;
+
+      await app.db.orm.transaction(async (tx) => {
+        for (const task of updatable) {
+          const changes: Partial<TaskRow> = {};
+
+          // Status is applied first through the shared status machine. An
+          // invalid transition fails only this Task, leaving it untouched.
+          if (Object.hasOwn(body, 'status') && body.status !== undefined) {
+            try {
+              const transitioned = applyStatusTransition(task, body.status);
+              changes.status = transitioned.status;
+              changes.previousStatus = transitioned.previousStatus;
+            } catch (error) {
+              if (error instanceof ProblemDetailError) {
+                failed.push({ id: task.id, reason: error.message });
+                continue;
+              }
+              throw error;
+            }
+          }
+          if (Object.hasOwn(body, 'priority')) {
+            changes.priority = body.priority ?? null;
+          }
+          if (Object.hasOwn(body, 'assigneeId')) {
+            changes.assigneeId = body.assigneeId ?? null;
+          }
+          if (Object.hasOwn(body, 'dueDate')) {
+            changes.dueDate = body.dueDate ?? null;
+          }
+
+          // Guarantee the audit pair advances even when the write lands in the
+          // same millisecond as the previous one (JS Date has ms resolution).
+          const now = new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1));
+          Object.assign(changes, touch(caller.id, now));
+
+          await tx.update(tasks).set(changes).where(eq(tasks.id, task.id));
+          updated += 1;
+        }
+      });
+
+      return { updated, failed };
     },
   );
 
