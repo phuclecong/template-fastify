@@ -15,11 +15,16 @@ import {
   type TaskStatus,
   taskResponseSchema,
 } from '../../lib/task-serializer.js';
+import {
+  ASSIGNEE_NOT_FOUND_DETAIL,
+  buildTaskMatchQuery,
+  findTaskPage,
+  taskListQuerySchema,
+} from './query.js';
 import { createTaskBodySchema, taskIdParamsSchema, updateTaskBodySchema } from './schemas.js';
 
 const TASK_NOT_FOUND_DETAIL = 'No task exists with this id.';
 const BORN_DONE_DETAIL = 'A task cannot be created with status done.';
-const ASSIGNEE_NOT_FOUND_DETAIL = 'No user exists with the given assigneeId.';
 const INVALID_STATUS_TRANSITION_DETAIL = 'Invalid status transition.';
 
 /** Reject an assignee that is unknown or Deleted with 400 `validation_error`. */
@@ -126,11 +131,36 @@ function applyStatusTransition(
 }
 
 /**
- * Tasks module: create, read, update (with the status machine), and delete.
+ * Tasks module: list, create, read, update (with the status machine), and delete.
  *
- * List/filter/sort, bulk, import, and export are later tickets.
+ * Bulk, import, and export are later tickets.
  */
 export const tasksModule: FastifyPluginAsyncZod = async (app) => {
+  app.get(
+    '',
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'List tasks',
+        querystring: taskListQuerySchema,
+        response: { 200: taskResponseSchema.array() },
+      },
+      config: { operationId: 'listTasks' },
+      preHandler: app.requireAuth,
+    },
+    async (request, reply) => {
+      const query = request.query;
+      const match = await buildTaskMatchQuery(app, query);
+      const rows = await findTaskPage(app, match, {
+        start: query._start,
+        end: query._end,
+      });
+
+      reply.header('x-total-count', String(match.total));
+      return rows.map(serializeTask);
+    },
+  );
+
   app.post(
     '/',
     {

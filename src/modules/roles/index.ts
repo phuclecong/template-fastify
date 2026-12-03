@@ -6,12 +6,16 @@ import { z } from 'zod';
 
 import type { AppInstance } from '../../app.js';
 import { roles, SYSTEM_ROLE_IDS, userRoles, users } from '../../db/schema/index.js';
+import { markDeleted } from '../../lib/audit.js';
 import { authenticatedUser } from '../../lib/auth-guards.js';
 import { ERROR_CODES, ProblemDetailError } from '../../lib/errors.js';
 import {
+  roleBulkDeleteResponseSchema,
+  roleBulkUpdateResponseSchema,
   roleResponseSchema,
   roleStatusSchema,
   serializeRole,
+  type RoleBulkFailure,
   type RoleRow,
   type RoleStatus,
 } from '../../lib/role-serializer.js';
@@ -24,6 +28,107 @@ export const DUPLICATE_TITLE_DETAIL = 'A role with this title already exists.';
 export const SYSTEM_ROLE_INACTIVE_DETAIL = 'A system role cannot be set inactive.';
 export const SYSTEM_ROLE_DELETE_DETAIL = 'A system role cannot be deleted.';
 export const ROLE_IN_USE_DETAIL = 'A role held by a user cannot be deleted.';
+export const MALFORMED_BODY_DETAIL = 'The request body is malformed.';
+export const INVALID_IDS_DETAIL = 'The ids field must be a non-empty array of strings.';
+export const BULK_TITLE_DETAIL = 'A title cannot be bulk updated.';
+export const BULK_NO_FIELDS_DETAIL = 'At least one of description or status is required.';
+export const INVALID_DESCRIPTION_DETAIL = 'The description must be a string or null.';
+export const INVALID_BULK_STATUS_DETAIL = 'The status must be active or inactive.';
+
+const MAX_DESCRIPTION_LENGTH = 500;
+
+/**
+ * Sentinel returned by the bulk body parser for anything unparseable.
+ * Identity comparison is safe because only this parser produces it.
+ */
+const MALFORMED_BODY = Object.freeze({ malformed: true });
+
+function malformedBody(): ProblemDetailError {
+  return new ProblemDetailError(400, ERROR_CODES.validationError, MALFORMED_BODY_DETAIL);
+}
+
+/** Require the hand-parsed bulk request body to be a JSON object. */
+function jsonObjectBody(body: unknown): Record<string, unknown> {
+  if (body === MALFORMED_BODY) {
+    throw malformedBody();
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw malformedBody();
+  }
+  return body as Record<string, unknown>;
+}
+
+/** Return the deduplicated `ids` in first-seen order, or reject a malformed list. */
+function bulkIds(body: Record<string, unknown>): string[] {
+  const raw = body.ids;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new ProblemDetailError(400, ERROR_CODES.validationError, INVALID_IDS_DETAIL);
+  }
+
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const value of raw) {
+    if (typeof value !== 'string') {
+      throw new ProblemDetailError(400, ERROR_CODES.validationError, INVALID_IDS_DETAIL);
+    }
+    // A repeated id is applied and reported once.
+    if (!seen.has(value)) {
+      seen.add(value);
+      ids.push(value);
+    }
+  }
+  return ids;
+}
+
+interface BulkDescription {
+  present: boolean;
+  /** Trimmed value; blank normalises to null. */
+  value: string | null;
+  /**
+   * An over-length description is an input-valued per-id failure, not a
+   * malformed request: it fails every targeted id as `validation`.
+   */
+  tooLong: boolean;
+}
+
+function bulkDescription(body: Record<string, unknown>): BulkDescription {
+  if (!Object.hasOwn(body, 'description')) {
+    return { present: false, value: null, tooLong: false };
+  }
+  const value = body.description;
+  if (value === null) {
+    return { present: true, value: null, tooLong: false };
+  }
+  if (typeof value !== 'string') {
+    throw new ProblemDetailError(
+      400,
+      ERROR_CODES.validationError,
+      INVALID_DESCRIPTION_DETAIL,
+    );
+  }
+  const trimmed = value.trim();
+  // Count code points to match Python's `len`, not UTF-16 code units.
+  if (Array.from(trimmed).length > MAX_DESCRIPTION_LENGTH) {
+    return { present: true, value: null, tooLong: true };
+  }
+  return { present: true, value: trimmed === '' ? null : trimmed, tooLong: false };
+}
+
+interface BulkStatus {
+  present: boolean;
+  value: RoleStatus | null;
+}
+
+function bulkStatus(body: Record<string, unknown>): BulkStatus {
+  if (!Object.hasOwn(body, 'status')) {
+    return { present: false, value: null };
+  }
+  const value = body.status;
+  if (value !== 'active' && value !== 'inactive') {
+    throw new ProblemDetailError(400, ERROR_CODES.validationError, INVALID_BULK_STATUS_DETAIL);
+  }
+  return { present: true, value };
+}
 
 const roleIdParamsSchema = z.object({ id: z.string() });
 
@@ -206,8 +311,165 @@ async function findLiveRole(app: AppInstance, id: string) {
 }
 
 /**
- * Roles module: catalogue reads and Administrator single-role writes.
- * Bulk update/delete arrive in a later ticket.
+ * Bulk Role routes.
+ *
+ * Both are hand-parsed (ADR-0012): every malformed payload is a 400
+ * `validation_error` matching the reference, never a framework 422. The custom
+ * JSON parser is scoped to this plugin so the framework-validated routes are
+ * unaffected.
+ */
+const bulkRoutes: FastifyPluginAsyncZod = async (scope) => {
+  scope.removeContentTypeParser('application/json');
+  scope.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
+    const raw = typeof body === 'string' ? body : body.toString('utf8');
+    if (raw.length === 0) {
+      done(null, MALFORMED_BODY);
+      return;
+    }
+    try {
+      done(null, JSON.parse(raw) as unknown);
+    } catch {
+      done(null, MALFORMED_BODY);
+    }
+  });
+
+  scope.patch(
+    '/bulk',
+    {
+      schema: {
+        tags: ['roles'],
+        summary: 'Update several roles at once',
+        response: { 200: roleBulkUpdateResponseSchema },
+      },
+      config: { operationId: 'bulkUpdateRoles' },
+      preHandler: scope.requireAdmin,
+    },
+    async (request) => {
+      const admin = authenticatedUser(request);
+      const body = jsonObjectBody(request.body);
+      const ids = bulkIds(body);
+
+      if (Object.hasOwn(body, 'title')) {
+        throw new ProblemDetailError(400, ERROR_CODES.validationError, BULK_TITLE_DETAIL);
+      }
+
+      const description = bulkDescription(body);
+      const status = bulkStatus(body);
+      if (!description.present && !status.present) {
+        throw new ProblemDetailError(400, ERROR_CODES.validationError, BULK_NO_FIELDS_DETAIL);
+      }
+
+      return scope.db.orm.transaction(async (tx) => {
+        const rows = await tx
+          .select()
+          .from(roles)
+          .where(and(inArray(roles.id, ids), isNull(roles.deletedAt)));
+        const rolesById = new Map(rows.map((role) => [role.id, role]));
+
+        let updated = 0;
+        const failed: RoleBulkFailure[] = [];
+
+        for (const roleId of ids) {
+          const role = rolesById.get(roleId);
+          if (role === undefined) {
+            failed.push({ id: roleId, reason: 'not_found' });
+            continue;
+          }
+          // Only deactivation is prohibited; a System Role may be renamed or
+          // given a description through the other paths.
+          if (status.present && status.value === 'inactive' && isSystemRole(role.id)) {
+            failed.push({ id: roleId, reason: 'system_role' });
+            continue;
+          }
+          // An over-length description skips the whole row, including status.
+          if (description.tooLong) {
+            failed.push({ id: roleId, reason: 'validation' });
+            continue;
+          }
+
+          const changes: Partial<RoleRow> = {};
+          if (status.present && status.value !== null) {
+            changes.status = status.value;
+          }
+          if (description.present) {
+            changes.description = description.value;
+          }
+          // Guarantee the audit pair advances even when the write lands in the
+          // same millisecond as the previous one (JS Date has ms resolution).
+          changes.updatedAt = new Date(Math.max(Date.now(), role.updatedAt.getTime() + 1));
+          changes.updatedBy = admin.id;
+
+          await tx.update(roles).set(changes).where(eq(roles.id, role.id));
+          updated += 1;
+        }
+
+        return { updated, failed };
+      });
+    },
+  );
+
+  scope.post(
+    '/bulk-delete',
+    {
+      schema: {
+        tags: ['roles'],
+        summary: 'Delete several roles at once',
+        response: { 200: roleBulkDeleteResponseSchema },
+      },
+      config: { operationId: 'bulkDeleteRoles' },
+      preHandler: scope.requireAdmin,
+    },
+    async (request) => {
+      const admin = authenticatedUser(request);
+      const body = jsonObjectBody(request.body);
+      const ids = bulkIds(body);
+
+      return scope.db.orm.transaction(async (tx) => {
+        const rows = await tx
+          .select()
+          .from(roles)
+          .where(and(inArray(roles.id, ids), isNull(roles.deletedAt)));
+        const rolesById = new Map(rows.map((role) => [role.id, role]));
+
+        // Only live Users pin a Role; a Role held exclusively by Deleted Users
+        // is deletable.
+        const heldRows = await tx
+          .selectDistinct({ roleId: userRoles.roleId })
+          .from(userRoles)
+          .innerJoin(users, eq(users.id, userRoles.userId))
+          .where(and(inArray(userRoles.roleId, ids), isNull(users.deletedAt)));
+        const heldIds = new Set(heldRows.map((row) => row.roleId));
+
+        let deleted = 0;
+        const failed: RoleBulkFailure[] = [];
+
+        for (const roleId of ids) {
+          const role = rolesById.get(roleId);
+          if (role === undefined) {
+            failed.push({ id: roleId, reason: 'not_found' });
+          } else if (isSystemRole(role.id)) {
+            // System Role protection wins over the referenced check.
+            failed.push({ id: roleId, reason: 'system_role' });
+          } else if (heldIds.has(role.id)) {
+            failed.push({ id: roleId, reason: 'referenced' });
+          } else {
+            await tx
+              .update(roles)
+              .set(markDeleted(admin.id))
+              .where(eq(roles.id, role.id));
+            deleted += 1;
+          }
+        }
+
+        return { deleted, failed };
+      });
+    },
+  );
+};
+
+/**
+ * Roles module: catalogue reads, Administrator single-role writes, and
+ * per-id-failure bulk update/delete.
  */
 export const rolesModule: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -429,4 +691,7 @@ export const rolesModule: FastifyPluginAsyncZod = async (app) => {
       return serializeRole(row);
     },
   );
+
+  // Encapsulated so the hand-parsed JSON parser applies only to the bulk routes.
+  app.register(bulkRoutes);
 };
