@@ -15,6 +15,7 @@ import {
 
 import type { Config } from './config/index.js';
 import { createDbClient } from './db/client.js';
+import { REDACT_PATHS, LOG_CENSOR, serializeRequest } from './observability/logging.js';
 import { authGuardsPlugin } from './lib/auth-guards.js';
 import { createGoogleVerifier } from './lib/google-verifier.js';
 import { authModule } from './modules/auth/index.js';
@@ -78,7 +79,20 @@ function operationIdFor(config: unknown, schema: unknown): string | undefined {
   return typeof fromSchema === 'string' ? fromSchema : undefined;
 }
 
-function loggerOptions(config: Config): FastifyServerOptions['logger'] {
+/** A pino-compatible destination, used by tests to capture structured logs. */
+export interface LogStream {
+  write(message: string): void;
+}
+
+/**
+ * Production logging options: structured JSON with request ids and secret
+ * redaction. Exported so the redaction boundary can be exercised through the
+ * real app factory (see `logStream` on `BuildAppOptions`).
+ */
+export function buildLoggerOptions(
+  config: Config,
+  logStream?: LogStream,
+): FastifyServerOptions['logger'] {
   if (config.logLevel === 'silent') {
     return false;
   }
@@ -86,23 +100,16 @@ function loggerOptions(config: Config): FastifyServerOptions['logger'] {
   const options = {
     level: config.logLevel,
     redact: {
-      paths: [
-        'req.headers.authorization',
-        'req.headers.cookie',
-        'req.query.access_token',
-        'res.headers["set-cookie"]',
-        '*.password',
-        '*.currentPassword',
-        '*.newPassword',
-        '*.refreshToken',
-        '*.resetToken',
-        '*.idToken',
-      ],
-      censor: '[REDACTED]',
+      paths: [...REDACT_PATHS],
+      censor: LOG_CENSOR,
     },
+    serializers: {
+      req: serializeRequest,
+    },
+    ...(logStream === undefined ? {} : { stream: logStream }),
   };
 
-  if (config.nodeEnv === 'development') {
+  if (config.nodeEnv === 'development' && logStream === undefined) {
     return {
       ...options,
       transport: {
@@ -112,13 +119,15 @@ function loggerOptions(config: Config): FastifyServerOptions['logger'] {
     };
   }
 
-  return options;
+  return options as FastifyServerOptions['logger'];
 }
 
 export interface BuildAppOptions {
   config: Config;
   /** Override Fastify's logger (tests pass `false`). */
   logger?: FastifyServerOptions['logger'];
+  /** Capture the app's structured JSON logs; ignored when `logger` is set. */
+  logStream?: LogStream;
 }
 
 /**
@@ -131,7 +140,8 @@ export async function buildApp(options: BuildAppOptions): Promise<AppInstance> {
   const { config } = options;
 
   const app = Fastify({
-    logger: options.logger === undefined ? loggerOptions(config) : options.logger,
+    logger:
+      options.logger === undefined ? buildLoggerOptions(config, options.logStream) : options.logger,
     genReqId: (request) => {
       const header = request.headers['x-request-id'];
       return typeof header === 'string' && header.length > 0 ? header : randomUUID();

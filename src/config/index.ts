@@ -12,16 +12,13 @@ const optionalString = z.preprocess(
   z.string().optional(),
 );
 
-const optionalEmail = z.preprocess(
-  (value) => {
-    if (typeof value !== 'string') {
-      return value;
-    }
-    const trimmed = value.trim();
-    return trimmed === '' ? undefined : trimmed;
-  },
-  z.email().optional(),
-);
+const optionalEmail = z.preprocess((value) => {
+  if (typeof value !== 'string') {
+    return value;
+  }
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+}, z.email().optional());
 
 const booleanString = z
   .enum(['true', 'false'])
@@ -104,6 +101,12 @@ const envSchema = z.object({
   DOCS_ENABLED: booleanString.default(true),
   METRICS_ENABLED: booleanString.default(false),
   OTEL_EXPORTER_OTLP_ENDPOINT: optionalString,
+  // Root trace sampling ratio when tracing is enabled. Unset means full
+  // sampling in development/test and 10% in production.
+  OTEL_TRACES_SAMPLER_ARG: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.coerce.number().min(0).max(1).optional(),
+  ),
 });
 
 export type Config = {
@@ -141,6 +144,7 @@ export type Config = {
   docsEnabled: boolean;
   metricsEnabled: boolean;
   otelExporterOtlpEndpoint: string | undefined;
+  otelTracesSamplerArg: number | undefined;
 };
 
 function formatIssues(error: z.ZodError): string {
@@ -200,5 +204,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     docsEnabled: parsed.DOCS_ENABLED,
     metricsEnabled: parsed.METRICS_ENABLED,
     otelExporterOtlpEndpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
+    otelTracesSamplerArg: parsed.OTEL_TRACES_SAMPLER_ARG,
   };
 }

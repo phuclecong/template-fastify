@@ -25,11 +25,8 @@ export const authRateLimitPlugin: FastifyPluginAsync = fp(
       const ip = request.ip.length > 0 ? request.ip : 'unknown';
       const path = request.url.split('?')[0] ?? request.url;
       if (!limiter.allow(`${path}:${ip}`)) {
-        throw new ProblemDetailError(
-          429,
-          ERROR_CODES.tooManyRequests,
-          TOO_MANY_REQUESTS_DETAIL,
-        );
+        app.metrics?.recordRateLimitRejection(path);
+        throw new ProblemDetailError(429, ERROR_CODES.tooManyRequests, TOO_MANY_REQUESTS_DETAIL);
       }
     });
   },

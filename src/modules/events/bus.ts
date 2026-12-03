@@ -169,6 +169,15 @@ export class LiveEventBus {
   subscriberCount(channel: string): number {
     return this.subscribers.get(channel)?.size ?? 0;
   }
+
+  /** Number of subscribers across every channel (observability gauge). */
+  totalSubscriberCount(): number {
+    let total = 0;
+    for (const queues of this.subscribers.values()) {
+      total += queues.size;
+    }
+    return total;
+  }
 }
 
 export const liveEventBus = new LiveEventBus();
