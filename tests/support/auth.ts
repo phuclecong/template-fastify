@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
+import type { AppInstance } from '../../src/app.js';
 import type { DbClient } from '../../src/db/client.js';
 import { userRoles, users } from '../../src/db/schema/index.js';
 import { hashPassword } from '../../src/lib/password.js';
+import { api } from './request.js';
 
 /** Canonical password used by every auth test (mirrors the Python helpers). */
 export const PASSWORD = 'correct horse battery staple';
@@ -34,6 +36,33 @@ export async function createAdmin(db: DbClient, options: SeedUserOptions = {}): 
     password: options.password ?? PASSWORD,
     roleId: 'rol_admin',
   });
+}
+
+/**
+ * Seed an Administrator directly, log in, and return its access token.
+ *
+ * Administrators are born via the seed, never `/register`.
+ */
+export async function adminToken(app: AppInstance, db: DbClient): Promise<string> {
+  await createAdmin(db);
+  const response = await api(app).post('/api/v1/auth/login', {
+    payload: { email: 'admin@example.com', password: PASSWORD },
+  });
+  if (response.statusCode !== 200) {
+    throw new Error(`Admin login failed with ${response.statusCode}: ${response.body}`);
+  }
+  return response.json().accessToken;
+}
+
+/** Register a Member and return its access token. */
+export async function memberToken(app: AppInstance, email = 'ada@example.com'): Promise<string> {
+  const response = await api(app).post('/api/v1/auth/register', {
+    payload: { name: 'Ada Lovelace', email, password: PASSWORD },
+  });
+  if (response.statusCode !== 201) {
+    throw new Error(`Member registration failed with ${response.statusCode}: ${response.body}`);
+  }
+  return response.json().accessToken;
 }
 
 /** Insert a soft-deleted Member directly (soft deletion over HTTP is a later ticket). */
