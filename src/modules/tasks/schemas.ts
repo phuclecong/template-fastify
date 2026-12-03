@@ -77,3 +77,83 @@ export const bulkUpdateTasksResponseSchema = z.object({
 
 /** Path parameters for the single-task routes. */
 export const taskIdParamsSchema = z.object({ id: z.string() });
+
+/** The stable seven-token reason vocabulary for an invalid import row. */
+export const IMPORT_REASONS = [
+  'duplicate_id',
+  'not_found',
+  'invalid_title',
+  'invalid_status',
+  'invalid_priority',
+  'unknown_assignee',
+  'invalid_due_date',
+] as const;
+
+export type ImportReason = (typeof IMPORT_REASONS)[number];
+
+/** At most 5,000 parsed rows may be submitted in one import. */
+export const IMPORT_MAX_ROWS = 5000;
+
+/**
+ * One parsed CSV row.
+ *
+ * Only the columns present in the header are set, so every cell is optional and
+ * nullable. Unknown keys (including client-supplied audit fields) are stripped.
+ * The key is `dueDate`, never `due_date`.
+ */
+export const taskImportRowSchema = z.object({
+  line: z.number().int().min(1),
+  id: z.string().nullable().optional(),
+  title: z.string().nullable().optional(),
+  description: z.string().nullable().optional(),
+  status: z.string().nullable().optional(),
+  priority: z.string().nullable().optional(),
+  assignee: z.string().nullable().optional(),
+  dueDate: z.string().nullable().optional(),
+});
+
+export type TaskImportRow = z.infer<typeof taskImportRowSchema>;
+
+/** Body of `POST /tasks/import`: parsed rows plus the preview/apply switch. */
+export const importTasksBodySchema = z.object({
+  dryRun: z.boolean(),
+  rows: z.array(taskImportRowSchema).max(IMPORT_MAX_ROWS),
+});
+
+export type ImportTasksBody = z.infer<typeof importTasksBodySchema>;
+
+/** One dry-run classification. `id` is present only for updates, `reason` only for invalid rows. */
+export const importPlanEntrySchema = z.object({
+  line: z.number().int(),
+  action: z.enum(['create', 'update', 'invalid']),
+  id: z.string().optional(),
+  reason: z.enum(IMPORT_REASONS).optional(),
+});
+
+/** Result of a dry-run import (contract `TaskImportPreviewResponse`). */
+export const importPreviewResponseSchema = z.object({
+  plan: z.array(importPlanEntrySchema),
+  summary: z.object({
+    create: z.number().int(),
+    update: z.number().int(),
+    invalid: z.number().int(),
+  }),
+});
+
+/** One applied row. `id` is present for created/updated, `reason` only for failed rows. */
+export const importResultEntrySchema = z.object({
+  line: z.number().int(),
+  status: z.enum(['created', 'updated', 'failed']),
+  id: z.string().optional(),
+  reason: z.enum(IMPORT_REASONS).optional(),
+});
+
+/** Result of an applied import (contract `TaskImportApplyResponse`). */
+export const importApplyResponseSchema = z.object({
+  results: z.array(importResultEntrySchema),
+  summary: z.object({
+    created: z.number().int(),
+    updated: z.number().int(),
+    failed: z.number().int(),
+  }),
+});
