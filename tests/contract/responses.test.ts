@@ -10,8 +10,9 @@ describe('contract response conformance', () => {
   it('validates an actual Fastify response against the contract', async () => {
     const response = await inject(getApp().app, 'GET', '/api/v1/tasks/does-not-exist');
 
-    expect(response.statusCode).toBe(404);
-    await expect(assertContractResponse('getTask', 404, response.json())).resolves.toBeUndefined();
+    // getTask is implemented and guarded: an anonymous read is a contract 401.
+    expect(response.statusCode).toBe(401);
+    await expect(assertContractResponse('getTask', 401, response.json())).resolves.toBeUndefined();
   });
 
   it('rejects a body that does not satisfy the contract schema', async () => {
