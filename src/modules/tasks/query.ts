@@ -1,4 +1,17 @@
-import { and, asc, desc, gte, ilike, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { AppInstance } from '../../app.js';
@@ -238,14 +251,40 @@ export async function findTaskPage(
   return limited.offset(pagination.start);
 }
 
-/** Load every match in a resolved Task view, unpaginated (for CSV export). */
+/** One Task projected for CSV export, with its live Assignee's email (if any). */
+export interface TaskExportRow {
+  id: string;
+  title: string;
+  description: string | null;
+  status: string;
+  priority: string | null;
+  dueDate: Date | null;
+  assigneeEmail: string | null;
+}
+
+/**
+ * Load every match in a resolved Task view, unpaginated (for CSV export).
+ *
+ * A single `LEFT JOIN users ... AND users.deleted_at IS NULL` resolves the
+ * Assignee email: an unassigned Task, or one pointing at a missing or Deleted
+ * User, yields `null` without a second lookup so a Deleted email never leaks.
+ */
 export async function findAllTaskMatches(
   app: AppInstance,
   match: TaskMatchQuery,
-): Promise<TaskRow[]> {
+): Promise<TaskExportRow[]> {
   return app.db.orm
-    .select()
+    .select({
+      id: tasks.id,
+      title: tasks.title,
+      description: tasks.description,
+      status: tasks.status,
+      priority: tasks.priority,
+      dueDate: tasks.dueDate,
+      assigneeEmail: users.email,
+    })
     .from(tasks)
+    .leftJoin(users, and(eq(tasks.assigneeId, users.id), isNull(users.deletedAt)))
     .where(match.where)
     .orderBy(...match.orderBy);
 }
