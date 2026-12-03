@@ -48,4 +48,31 @@ describe('role catalogue contract conformance', () => {
     expect(deleted.statusCode).toBe(204);
     expect(deleted.body).toBe('');
   });
+
+  it('conforms for bulk update and bulk delete, including per-id failures', async () => {
+    const app = getApp().app;
+    const token = await adminToken(app, getApp().db);
+    const headers = auth(token);
+
+    const updatedRole = await api(app).post(ROLES_URL, {
+      payload: { title: 'Bulk Contract Role' },
+      headers,
+    });
+    expect(updatedRole.statusCode).toBe(201);
+    const roleId = updatedRole.json().id as string;
+
+    const bulkUpdate = await api(app).patch(`${ROLES_URL}/bulk`, {
+      payload: { ids: [roleId, 'rol_missing'], status: 'inactive' },
+      headers,
+    });
+    expect(bulkUpdate.statusCode).toBe(200);
+    await assertContractResponse('bulkUpdateRoles', 200, bulkUpdate.json());
+
+    const bulkDelete = await api(app).post(`${ROLES_URL}/bulk-delete`, {
+      payload: { ids: ['rol_admin', roleId, 'rol_missing'] },
+      headers,
+    });
+    expect(bulkDelete.statusCode).toBe(200);
+    await assertContractResponse('bulkDeleteRoles', 200, bulkDelete.json());
+  });
 });
